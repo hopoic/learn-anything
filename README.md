@@ -14,6 +14,14 @@
 | 06 | Rust 교본 — 기초부터 고급 엔지니어까지 | [`rust-basics-to-advanced/`](rust-basics-to-advanced/) |
 | 07 | 자료구조와 알고리즘 교본 | [`data-structures-and-algorithms/`](data-structures-and-algorithms/) |
 
+## 훈련 트랙
+
+읽는 책과 달리, 과제를 직접 작성하고 테스트·리뷰·게이트로 진도를 올리는 과정입니다.
+
+| # | 트랙 | 폴더 |
+|---|------|------|
+| T1 | C++ 트랙 (1주차 공개) | [`cpp-track/`](cpp-track/) |
+
 GitHub Pages로 배포되며, 루트 `index.html`이 책장(목차) 페이지입니다.
 
 ## 새 책 추가하기
