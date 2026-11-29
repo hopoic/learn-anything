@@ -239,11 +239,12 @@
   /* ---------- Claude integration (bring your own key; kept in this browser only) ---------- */
   const CL_KEY = PFX + "claude";
   const MODELS = [
-    ["claude-sonnet-5-5", "Claude Sonnet 5.5 (권장: 빠르고 저렴)"],
+    ["claude-sonnet-5-5", "Claude Sonnet 5.5"],
     ["claude-opus-5-5", "Claude Opus 5.5"],
-    ["claude-haiku-5-5", "Claude Haiku 5.5 (가장 빠름)"],
+    ["claude-haiku-5-5", "Claude Haiku 5.5"],
     ["claude-fable-5-2", "Claude Fable 5.2"]
   ];
+  const DEFAULT_MODEL = "claude-sonnet-5-5", DEFAULT_REVIEW_MODEL = "claude-opus-5-5";
   let memCfg = null;   // "this tab only" mode keeps the key in memory + sessionStorage
   function claudeCfg() {
     if (memCfg) return memCfg;
@@ -261,9 +262,14 @@
   }
   const hasClaude = () => { const c = claudeCfg(); return !!(c && c.key); };
 
-  async function callClaude(system, messages, cfgOverride) {
-    const cfg = cfgOverride || claudeCfg();
+  // Output limits leave room for models whose thinking is always on (it counts against max_tokens).
+  const MAX_TOKENS = { chat: 6000, review: 12000, test: 512 };
+  const modelFor = (cfg, mode) => (mode === "review" ? (cfg.reviewModel || cfg.model) : cfg.model);
+  async function callClaude(system, messages, opts) {
+    opts = opts || {};
+    const cfg = opts.cfg || claudeCfg();
     if (!cfg || !cfg.key) throw new Error("API 키가 설정되지 않았습니다.");
+    const model = opts.model || cfg.model;
     let r;
     try {
       r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -274,7 +280,7 @@
           "anthropic-version": "2023-06-01",
           "anthropic-dangerous-direct-browser-access": "true"
         },
-        body: JSON.stringify({ model: cfg.model, max_tokens: cfgOverride ? 16 : 1800, system, messages })
+        body: JSON.stringify({ model, max_tokens: opts.maxTokens || MAX_TOKENS.chat, system, messages })
       });
     } catch (e) { throw new Error("네트워크 오류로 api.anthropic.com에 연결하지 못했습니다."); }
     let data = null; try { data = await r.json(); } catch (e) {}
@@ -282,7 +288,10 @@
       const m = data && data.error ? data.error.type + ": " + data.error.message : "HTTP " + r.status;
       throw new Error(r.status === 401 ? "인증 실패(키를 확인하세요) — " + m : m);
     }
-    return (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    if (opts.raw) return text;
+    if (!text.trim()) throw new Error("모델이 길이 한도 안에서 답을 내지 못했습니다. 다시 시도하거나 다른 모델을 고르세요.");
+    return data.stop_reason === "max_tokens" ? text + "\n\n(응답이 길이 한도에서 잘렸습니다. 이어서 질문하면 계속합니다.)" : text;
   }
 
   const TUTOR_SYSTEM = [
@@ -357,7 +366,9 @@
     let hintLevel = 1, busy = false;
     const paintState = () => {
       const on = hasClaude();
-      state.textContent = on ? "연동됨 · " + claudeCfg().model : "연동 안 됨";
+      const c = claudeCfg();
+      const rm = on ? modelFor(c, "review") : "";
+      state.textContent = on ? "연동됨 · " + c.model + (hasEx && rm !== c.model ? " · 리뷰 " + rm : "") : "연동 안 됨";
       note.innerHTML = on
         ? "힌트는 세 단계로 나옵니다. 15분 이상 스스로 시도한 뒤에 쓰세요."
         : 'API 키가 없어도 됩니다. 버튼을 누르면 질문 내용을 복사하니 Claude 대화에 붙여넣으세요. 페이지 안에서 바로 답을 받으려면 <a href="#" class="opencl">Claude 연동 설정</a>을 여세요.';
@@ -389,7 +400,8 @@
       const wait = add("", "답을 기다리는 중…");
       history.push({ role: "user", content: body });
       try {
-        const reply = await callClaude(TUTOR_SYSTEM, history.slice(-6));
+        const review = mode === "review";
+        const reply = await callClaude(TUTOR_SYSTEM, history.slice(-6), { model: modelFor(claudeCfg(), mode), maxTokens: review ? MAX_TOKENS.review : MAX_TOKENS.chat });
         history.push({ role: "assistant", content: reply });
         wait.innerHTML = md(reply);
         if (mode === "hint") { hintLevel = Math.min(3, hintLevel + 1); const hb = $('[data-mode="hint"]', host); if (hb) hb.textContent = "힌트 " + hintLevel + "/3"; }
@@ -404,6 +416,9 @@
   }
 
   /* settings dialog */
+  const picker = (cls, label) =>
+    "<label>" + label + '<select class="' + cls + '">' + MODELS.map((m) => '<option value="' + m[0] + '">' + esc(m[1]) + "</option>").join("") +
+    '<option value="custom">직접 입력…</option></select></label><label hidden>모델 ID<input type="text" class="' + cls + 'c" spellcheck="false" placeholder="claude-…"></label>';
   let dlg = null;
   function openClaudeDialog() {
     if (!dlg) {
@@ -415,39 +430,46 @@
         "<li>사용량은 본인 API 계정에 과금됩니다. 지출 한도를 건 전용 키를 쓰는 것을 권합니다.</li>" +
         "<li>이 브라우저 프로필을 쓰는 사람과 <code>hopoic.github.io</code>의 다른 페이지는 저장된 키를 읽을 수 있습니다. 공용 PC에서는 '이 탭에서만'을 고르세요.</li></ul>" +
         '<label>Anthropic API 키<input type="password" class="k" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>' +
-        '<label>모델<select class="m">' + MODELS.map((m) => '<option value="' + m[0] + '">' + esc(m[1]) + "</option>").join("") + '<option value="custom">직접 입력…</option></select></label>' +
-        '<label class="cm" hidden>모델 ID<input type="text" class="mc" spellcheck="false" placeholder="claude-…"></label>' +
+        picker("m", "기본 모델 — 힌트, 오류 설명, 질문, 답안 피드백 (권장: Sonnet 5.5)") +
+        picker("r", "코드 리뷰 모델 (권장: Opus 5.5)") +
         '<div><label class="radio"><input type="radio" name="clp" value="local" checked><span>이 브라우저에 저장 (다음에도 유지)</span></label>' +
         '<label class="radio"><input type="radio" name="clp" value="session"><span>이 탭에서만 사용 (탭을 닫으면 사라짐)</span></label></div>' +
         '<div class="row"><button type="button" class="btn pri save">저장</button><button type="button" class="btn test">연결 테스트</button><button type="button" class="btn clear">키 지우기</button></div>' +
         '<div class="status"></div></div>';
       document.body.append(dlg);
-      const k = $(".k", dlg), m = $(".m", dlg), mc = $(".mc", dlg), cm = $(".cm", dlg), st = $(".status", dlg);
+      const k = $(".k", dlg), st = $(".status", dlg);
       const say = (cls, t) => { st.className = "status " + cls; st.textContent = t; };
-      const read = () => ({ key: k.value.trim(), model: m.value === "custom" ? mc.value.trim() : m.value });
-      m.addEventListener("change", () => { cm.hidden = m.value !== "custom"; });
+      const pick = (c) => { const sel = $("select." + c, dlg); return sel.value === "custom" ? $("input." + c + "c", dlg).value.trim() : sel.value; };
+      const setPick = (c, v) => {
+        const sel = $("select." + c, dlg), inp = $("input." + c + "c", dlg), known = MODELS.some((x) => x[0] === v);
+        sel.value = known ? v : "custom"; inp.value = known ? "" : v; inp.parentElement.hidden = known;
+      };
+      ["m", "r"].forEach((c) => $("select." + c, dlg).addEventListener("change", (e) => { $("input." + c + "c", dlg).parentElement.hidden = e.target.value !== "custom"; }));
+      const read = () => ({ key: k.value.trim(), model: pick("m"), reviewModel: pick("r") });
       $(".x", dlg).addEventListener("click", () => dlg.close());
       $(".save", dlg).addEventListener("click", () => {
         const c = read();
         if (!c.key) { say("r", "API 키를 입력하세요."); return; }
-        if (!c.model) { say("r", "모델 ID를 입력하세요."); return; }
+        if (!c.model || !c.reviewModel) { say("r", "모델 ID를 입력하세요."); return; }
         saveClaudeCfg(c, $('input[name="clp"]:checked', dlg).value === "local");
         say("g", "저장했습니다."); refreshClaudeUi();
       });
       $(".test", dlg).addEventListener("click", async () => {
         const c = read();
-        if (!c.key || !c.model) { say("r", "키와 모델을 먼저 입력하세요."); return; }
+        if (!c.key || !c.model || !c.reviewModel) { say("r", "키와 모델을 먼저 입력하세요."); return; }
+        const models = c.model === c.reviewModel ? [c.model] : [c.model, c.reviewModel];
         say("y", "연결 확인 중…");
-        try { await callClaude("Reply with the single word: ok", [{ role: "user", content: "ping" }], c); say("g", "연결되었습니다 (" + c.model + ")."); }
-        catch (e) { say("r", "실패: " + e.message); }
+        try {
+          for (const model of models) await callClaude("Reply with the single word: ok", [{ role: "user", content: "ping" }], { cfg: c, model, maxTokens: MAX_TOKENS.test, raw: true });
+          say("g", "연결되었습니다 (" + models.join(", ") + ").");
+        } catch (e) { say("r", "실패: " + e.message); }
       });
       $(".clear", dlg).addEventListener("click", () => { saveClaudeCfg(null); memCfg = null; k.value = ""; say("y", "이 브라우저에서 키를 지웠습니다."); refreshClaudeUi(); });
       dlg._fill = () => {
         const c = claudeCfg(); st.className = "status"; st.textContent = "";
         k.value = c ? c.key : "";
-        const known = c && MODELS.some((x) => x[0] === c.model);
-        m.value = !c ? MODELS[0][0] : known ? c.model : "custom";
-        mc.value = c && !known ? c.model : ""; cm.hidden = m.value !== "custom";
+        setPick("m", c && c.model ? c.model : DEFAULT_MODEL);
+        setPick("r", c && c.reviewModel ? c.reviewModel : c && c.model ? c.model : DEFAULT_REVIEW_MODEL);
         let persisted = false; try { persisted = !!localStorage.getItem(CL_KEY); } catch (e) {}
         $('input[name="clp"][value="' + (c && !persisted ? "session" : "local") + '"]', dlg).checked = true;
       };
