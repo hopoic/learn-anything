@@ -2,7 +2,7 @@
 <section class="chapter col" id="ch2">
   <div class="eyebrow">Part I · C에서 C++로 — 2장</div>
   <h2>더 나은 C: 참조·const·오버로딩</h2>
-  <p class="goal">이 장을 마치면: 포인터 대신 참조를 써야 할 때를 구분하고, 매크로를 <code>constexpr</code>·인라인 함수·템플릿으로 바꿀 수 있으며, 오버로딩·기본 인자·<code>auto</code>·중괄호 초기화를 C 코드 개선에 바로 쓸 수 있습니다.</p>
+  <p class="goal">이 장을 마치면: 포인터 대신 참조를 써야 할 때를 구분하고, 댕글링 참조가 생기는 코드를 알아볼 수 있으며, 매크로를 <code>constexpr</code>·인라인 함수·템플릿으로 바꿀 수 있으며, 오버로딩·기본 인자·<code>auto</code>·범위 for·이름 있는 캐스트를 C 코드 개선에 바로 쓸 수 있습니다.</p>
   <p>1장에서 C++이 C 위에 쌓은 언어라고 했습니다. 이 장의 기능들은 클래스가 없어도 쓸 수 있어서, 기존 C 코드를 C++로 옮길 때 가장 먼저 효과를 봅니다.</p>
 
   <h3>참조는 '널이 될 수 없는 별명'이다</h3>
@@ -71,6 +71,54 @@ int main() {
     </ul>
   </div>
 
+  <h3>참조가 붙을 수 있는 것과 없는 것</h3>
+  <p>참조를 쓸 때 꼭 알아야 할 규칙이 두 가지 더 있습니다. 첫째는 <strong>무엇에 붙을 수 있는가</strong>입니다. 비<code>const</code> 참조(<code>T&amp;</code>)는 이름이 있는 객체에만 붙습니다. 곧 사라질 임시 객체를 수정해 봐야 그 결과를 볼 사람이 없으므로, 컴파일러가 실수로 보고 막습니다. <code>const</code> 참조(<code>const T&amp;</code>)는 읽기만 하므로 임시 객체에도 붙습니다. 그래서 "읽기만 하는 매개변수는 <code>const T&amp;</code>"가 기본값입니다. 변수도, 리터럴도, 함수가 돌려준 값도 모두 받을 수 있기 때문입니다.</p>
+<run file="binding.cpp" expect="error">
+#include <iostream>
+#include <string>
+
+void shout(std::string& s) { s += "!"; }                    // wants to modify the caller's object
+std::size_t length(const std::string& s) { return s.size(); }
+
+int main() {
+    std::string name = "lidar";
+    shout(name);                                             // OK: name is a named object (an lvalue)
+    std::cout << name << ' ' << length(name) << '\n';
+
+    std::cout << length("a temporary string") << '\n';       // OK: const& binds to a temporary std::string
+    shout(std::string("temp"));                              // ERROR: the "!" would be added to a temporary - delete me
+}
+</run>
+  <p>둘째는 <strong>얼마나 오래 유효한가</strong>입니다. 참조는 객체의 수명을 늘려 주지 않습니다. 참조가 가리키던 객체가 먼저 사라지면 <strong>댕글링 참조</strong>(dangling reference)가 되고, 그것을 읽는 것은 정의되지 않은 동작입니다. C에서 지역 변수의 주소를 반환하던 버그와 같은데, <code>&amp;</code>나 <code>*</code>가 보이지 않아 눈에 덜 띕니다.</p>
+<cpp file="dangling.cpp">
+// Fine: returns one of the caller's own objects, which outlive the call.
+const std::string& longer(const std::string& a, const std::string& b) {
+    return a.size() >= b.size() ? a : b;
+}
+
+// BUG: label is destroyed when the function returns; the caller gets a dangling reference.
+const std::string& make_label(int id) {
+    std::string label = "sensor-" + std::to_string(id);
+    return label;                          // g++ -Wall: "reference to local variable returned"
+}
+
+// Fix: return by value. The compiler builds the result directly in the caller's variable (chapter 5).
+std::string make_label_ok(int id) {
+    return "sensor-" + std::to_string(id);
+}
+
+// Subtle: both arguments are temporaries that die at the end of this statement,
+// so r dangles on the next line even though longer() itself is correct.
+const std::string& r = longer("front", "rear-left");
+</cpp>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li>지역 변수의 참조나 포인터를 반환하지 마세요. 값으로 반환하는 것이 기본이고, 대개 복사 비용도 들지 않습니다(5장).</li>
+      <li>참조를 반환하는 함수는 "이 참조가 무엇을 가리키고, 그것이 언제까지 살아 있는가"를 답할 수 있을 때만 쓰세요. 멤버를 돌려주는 조회 함수(<code>const std::string&amp; name() const</code>)가 대표적인 안전한 경우입니다.</li>
+      <li>임시 객체는 그것이 만들어진 문장이 끝날 때 사라집니다. 지역 <code>const</code> 참조에 직접 묶은 임시 객체만 예외적으로 그 참조의 스코프까지 살아남습니다.</li>
+    </ul>
+  </div>
+
   <h3>매크로를 은퇴시키는 세 가지 도구</h3>
   <p>C 코드베이스의 매크로는 대개 세 종류입니다. 상수, 짧은 함수, 타입에 무관한 코드. C++은 셋 모두에 타입과 스코프가 있는 대안을 줍니다.</p>
   <div class="tbl"><table>
@@ -109,6 +157,23 @@ int main() {
 }
 </run>
 
+  <h3>const를 읽는 법, 그리고 constexpr와의 차이</h3>
+  <p><code>const</code>는 "이 이름을 통해서는 바꾸지 않는다"는 약속입니다. 포인터에서는 <code>*</code>를 기준으로 왼쪽의 <code>const</code>는 가리키는 값에, 오른쪽의 <code>const</code>는 포인터 자신에 걸립니다. C와 같은 규칙이지만, C++에서는 함수 시그니처의 <code>const</code>가 오버로딩과 호출 가능 여부를 결정하므로 훨씬 엄격하게 지킵니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>선언</th><th>바꿀 수 없는 것</th><th>비고</th></tr></thead>
+    <tbody>
+      <tr><td><code>const int* p</code> (= <code>int const* p</code>)</td><td>가리키는 값</td><td><code>p</code>가 다른 곳을 가리키게 할 수는 있다</td></tr>
+      <tr><td><code>int* const p</code></td><td>포인터 자신</td><td>가리키는 값은 바꿀 수 있다. 참조가 이것과 비슷하다</td></tr>
+      <tr><td><code>const int&amp; r</code></td><td><code>r</code>을 통한 수정</td><td>원본 객체는 <code>const</code>가 아닐 수 있다</td></tr>
+      <tr><td><code>const int n = read_config();</code></td><td>초기화 이후의 <code>n</code></td><td>값은 실행 시간에 정해져도 된다</td></tr>
+      <tr><td><code>constexpr int n = 8;</code></td><td><code>n</code></td><td>값이 컴파일 타임에 정해져야 한다. 배열 크기, <code>static_assert</code>, 템플릿 인자에 쓸 수 있다</td></tr>
+    </tbody>
+  </table></div>
+  <p>정리하면 <code>const</code>는 "바꾸지 않겠다", <code>constexpr</code>는 "컴파일 타임에 값을 안다"입니다. 테이블 크기, 레지스터 오프셋, 비트 마스크처럼 컴파일 타임 상수가 필요한 곳에는 <code>constexpr</code>를, 실행 중에 한 번 정해지고 바뀌지 않는 값에는 <code>const</code>를 씁니다.</p>
+  <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
+    <p>C에서 <code>const int N = 8; int a[N];</code>은 파일 범위에서 오류입니다(<code>N</code>이 상수식이 아니기 때문). C++에서는 상수로 초기화한 <code>const</code> 정수를 상수식으로 쓸 수 있고, 네임스페이스 범위의 <code>const</code> 객체는 기본으로 내부 링크(C의 <code>static</code>)를 가집니다. 그래서 C++에서는 헤더에 <code>const</code>/<code>constexpr</code> 상수를 두어도 중복 정의 링크 오류가 나지 않고, <code>#define</code>이나 <code>enum</code> 트릭이 필요 없습니다.</p>
+  </div>
+
   <h3>같은 이름, 다른 매개변수: 오버로딩과 기본 인자</h3>
   <p>C에서는 <code>print_int</code>, <code>print_double</code>, <code>print_str</code>처럼 타입마다 이름을 지어야 했습니다. C++에서는 이름 하나에 매개변수 타입만 다르게 여러 함수를 둘 수 있고, 컴파일러가 인자 타입을 보고 고릅니다(그림 1-1의 맹글링이 이것을 가능하게 합니다). <strong>기본 인자</strong>는 자주 쓰는 값을 생략하게 해 줍니다.</p>
 <run file="overload.cpp">
@@ -135,6 +200,25 @@ int main() {
     write(0x40000000, 0xFF);
 }
 </run>
+  <p>컴파일러가 후보를 고르는 순서를 직접 확인해 보세요. <strong>정확한 일치 → 승격(작은 정수 → <code>int</code>, <code>float</code> → <code>double</code>) → 표준 변환</strong> 순서입니다. 같은 등급의 후보가 둘이면 모호하다는 오류가 납니다.</p>
+<run file="which.cpp">
+#include <iostream>
+
+void show(int)         { std::cout << "int\n"; }
+void show(double)      { std::cout << "double\n"; }
+void show(const char*) { std::cout << "const char*\n"; }
+
+int main() {
+    short s = 1;
+    float f = 1.5f;
+    show(42);       // exact match
+    show(s);        // promotion: short -> int
+    show(f);        // promotion: float -> double
+    show(true);     // promotion: bool -> int
+    show("text");   // exact match (array-to-pointer)
+    // show(1L);    // uncomment: ambiguous - long -> int and long -> double are both conversions
+}
+</run>
   <div class="call warn"><span class="lab">흔한 함정</span>
     <p>오버로딩은 정확한 일치, 승격, 변환 순으로 후보를 고릅니다. <code>f(long)</code>과 <code>f(double)</code>만 있을 때 <code>f(1)</code>은 둘 다 '변환'이라 모호하다는 오류가 납니다. 또 <code>f(int*)</code>와 <code>f(int)</code>가 있을 때 <code>f(NULL)</code>은 <code>f(int)</code>를 부를 수 있습니다. 그래서 C++11부터는 널 포인터에 <code>nullptr</code>를 씁니다.</p>
   </div>
@@ -159,9 +243,80 @@ int main() {
     std::cout << a << ' ' << b << ' ' << (p == nullptr) << '\n';
 }
 </run>
+  <p>범위 for의 변수 선언은 세 가지 형태가 있고, 차이는 2장 첫머리의 값·참조 규칙 그대로입니다. 아래를 실행해 첫 번째 루프가 벡터를 바꾸지 못하는 것을 확인하세요.</p>
+<run file="rangefor.cpp">
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Sample {
+    std::string tag;
+    double value;
+};
+
+int main() {
+    std::vector<Sample> v = {{"imu", 1.0}, {"odom", 2.0}};
+
+    for (auto s : v) s.value *= 10;            // s is a COPY of each element (the string is copied too)
+    std::cout << v[0].value << ' ' << v[1].value << "   <- unchanged\n";
+
+    for (auto& s : v) s.value *= 10;           // s IS each element
+    std::cout << v[0].value << ' ' << v[1].value << " <- modified\n";
+
+    for (const auto& s : v) {                  // read-only access, no copy
+        std::cout << s.tag << ": same object as v[0]? " << std::boolalpha << (&s == &v[0]) << '\n';
+        // s.value = 0;                        // uncomment: error, s is const
+    }
+}
+</run>
+  <div class="call key"><span class="lab">범위 for 선택 규칙</span>
+    <ul>
+      <li>읽기만 → <code>for (const auto&amp; x : v)</code>. 기본값으로 삼으세요.</li>
+      <li>원소를 수정 → <code>for (auto&amp; x : v)</code></li>
+      <li><code>int</code>, <code>double</code>처럼 복사가 싼 원소 → <code>for (auto x : v)</code>도 괜찮습니다.</li>
+      <li>루프 안에서 그 컨테이너에 <code>push_back</code>이나 삭제를 하지 마세요. 1장에서 본 재할당이 순회를 깨뜨립니다.</li>
+    </ul>
+  </div>
   <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
     <p><code>auto</code>를 "타입을 숨기는 것"으로 느낄 수 있습니다. 기준은 간단합니다. 타입이 오른쪽에 이미 보이거나(<code>auto p = std::make_unique&lt;Dev&gt;()</code>) 타입 이름이 길고 의미가 없을 때(<code>std::map&lt;std::string, int&gt;::const_iterator</code>) 쓰고, 숫자 타입처럼 정확한 크기가 중요할 때는 명시하세요. <code>auto x = 0;</code>은 <code>int</code>이지 <code>uint32_t</code>가 아닙니다.</p>
   </div>
+  <h3>C 캐스트 대신 이름 있는 캐스트</h3>
+  <p>C의 <code>(T)x</code>는 숫자 변환, <code>const</code> 제거, 포인터 재해석을 가리지 않고 한 문법으로 해 버립니다. 무엇을 의도했는지 코드에 남지 않고, 검색도 어렵습니다. C++은 의도별로 이름이 다른 캐스트를 주고, 각 캐스트는 자기 일만 합니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>캐스트</th><th>하는 일</th><th>쓰는 곳</th></tr></thead>
+    <tbody>
+      <tr><td><code>static_cast&lt;T&gt;(x)</code></td><td>컴파일러가 아는 관련 타입 사이의 변환</td><td>숫자 변환, <code>void*</code> → <code>T*</code>, <code>enum</code> ↔ 정수. 일상적으로 쓰는 캐스트</td></tr>
+      <tr><td><code>reinterpret_cast&lt;T&gt;(x)</code></td><td>비트를 그대로 두고 다른 타입으로 읽기</td><td>레지스터 주소, 바이트 단위로 들여다보기. 하드웨어 경계에서만</td></tr>
+      <tr><td><code>const_cast&lt;T&gt;(x)</code></td><td><code>const</code> 제거</td><td><code>const</code>를 안 붙인 오래된 C API 호출. 그 밖에는 설계를 다시 보라는 신호</td></tr>
+      <tr><td><code>dynamic_cast&lt;T&gt;(x)</code></td><td>실행 시간에 실제 타입을 확인하는 변환</td><td>상속 계층(7장)</td></tr>
+    </tbody>
+  </table></div>
+<run file="casts.cpp">
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+
+int main() {
+    double ratio = 0.756;
+    int percent = static_cast<int>(ratio * 100);              // numeric conversion, visible in review
+
+    void* raw = std::malloc(4 * sizeof(std::uint32_t));
+    auto* words = static_cast<std::uint32_t*>(raw);            // void* -> T*: implicit in C, explicit in C++
+    words[0] = 0x11223344;
+
+    auto* bytes = reinterpret_cast<unsigned char*>(words);     // look at the same memory as raw bytes
+    std::printf("percent=%d  first byte=0x%02X  (%s-endian)\n",
+                percent, static_cast<unsigned>(bytes[0]), bytes[0] == 0x44 ? "little" : "big");
+
+    // int* p = static_cast<int*>(&ratio);   // uncomment: error - static_cast refuses unrelated pointer types
+    // int* q = (int*)&ratio;                // the C cast compiles silently; reading *q is undefined behavior
+    std::free(raw);
+}
+</run>
+  <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
+    <p>메모리 맵 레지스터 접근은 C++에서도 같은 모양입니다: <code>auto* reg = reinterpret_cast&lt;volatile std::uint32_t*&gt;(0x40021000);</code>. 달라지는 것은 위험한 재해석이 <code>reinterpret_cast</code>라는 이름으로 드러나, 코드 리뷰에서 그 단어만 검색하면 하드웨어 경계와 타입 규칙을 우회한 곳을 모두 찾을 수 있다는 점입니다. 임의의 객체를 다른 타입으로 읽는 것은 대부분 정의되지 않은 동작이고, 바이트(<code>unsigned char</code>, <code>std::byte</code>)로 들여다보는 것만 항상 허용됩니다.</p>
+  </div>
+
   <p>여기까지가 "클래스 없는 C++"입니다. 다음 장에서는 C에서 구조체와 함수 묶음으로 만들던 모듈을 클래스로 옮깁니다.</p>
 
   <div class="quiz" data-quiz="ch2"><h4>확인 문제</h4></div>

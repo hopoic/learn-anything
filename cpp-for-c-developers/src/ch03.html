@@ -2,7 +2,7 @@
 <section class="chapter col" id="ch3">
   <div class="eyebrow">Part I · C에서 C++로 — 3장</div>
   <h2>클래스: 데이터와 함수를 묶다</h2>
-  <p class="goal">이 장을 마치면: C의 "구조체 + 함수 묶음" 모듈을 클래스로 옮길 수 있고, 생성자·소멸자·접근 제어·<code>const</code> 멤버 함수로 불변식(invariant)을 지키는 타입을 설계할 수 있으며, 연산자 오버로딩으로 값 타입을 자연스럽게 쓰게 만들 수 있습니다.</p>
+  <p class="goal">이 장을 마치면: C의 "구조체 + 함수 묶음" 모듈을 클래스로 옮길 수 있고, 생성자·소멸자·접근 제어·<code>const</code> 멤버 함수로 불변식(invariant)을 지키는 타입을 설계할 수 있으며, 클래스를 헤더와 소스로 나눌 때 <code>inline</code>이 필요한 곳을 알고, 연산자 오버로딩으로 값 타입을 자연스럽게 쓰게 만들 수 있습니다.</p>
   <p>2장의 참조와 <code>const</code>는 이 장에서 바로 쓰입니다. 클래스의 멤버 함수는 결국 "<code>this</code>라는 숨은 포인터를 받는 함수"이기 때문입니다.</p>
 
   <h3>모든 클래스는 C의 모듈 패턴에서 출발한다</h3>
@@ -114,6 +114,47 @@ int main() {
     <p>멤버는 <strong>초기화 리스트에 적은 순서가 아니라 클래스에 선언된 순서</strong>로 초기화됩니다. <code>: size_(n), buf_(new int[size_])</code>라고 써도 <code>buf_</code>가 먼저 선언되어 있으면 초기화되지 않은 <code>size_</code>를 읽습니다. <code>-Wall</code>이 <code>-Wreorder</code> 경고로 알려 주니 경고를 꺼 두지 마세요.</p>
   </div>
 
+  <h3>const 멤버 함수: 읽기 전용이라는 약속을 타입에 적는다</h3>
+  <p>멤버 함수 뒤의 <code>const</code>는 "이 함수는 객체를 바꾸지 않는다"는 약속이고, 컴파일러가 검사합니다. 그 함수 안에서 <code>this</code>는 <code>const T*</code>가 되어 멤버를 수정할 수 없습니다. 반대 방향이 더 중요합니다. <strong><code>const</code> 객체나 <code>const</code> 참조로는 <code>const</code> 멤버 함수만 부를 수 있습니다.</strong> 2장에서 큰 객체는 <code>const T&amp;</code>로 넘긴다고 했으므로, 조회 함수에 <code>const</code>를 빠뜨리면 그 클래스는 거의 모든 호출자에게 쓸모가 없어집니다.</p>
+<run file="const_member.cpp" expect="error">
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+class Samples {
+public:
+    void add(double v) { data_.push_back(v); }
+
+    double mean() const {                                    // promise: does not modify *this
+        double sum = 0;
+        for (double v : data_) sum += v;
+        return data_.empty() ? 0.0 : sum / static_cast<double>(data_.size());
+    }
+    std::size_t count() { return data_.size(); }             // forgot const - fix me!
+
+    double& at(std::size_t i) { return data_[i]; }               // called on a non-const object: read/write
+    const double& at(std::size_t i) const { return data_[i]; }   // called on a const object: read-only
+
+private:
+    std::vector<double> data_;
+};
+
+void report(const Samples& s) {                              // callers pass big objects by const reference
+    std::cout << "mean  " << s.mean() << '\n';               // OK: mean() is const
+    std::cout << "first " << s.at(0) << '\n';                // OK: picks the const overload of at()
+    std::cout << "count " << s.count() << '\n';              // ERROR: count() is not a const member function
+}
+
+int main() {
+    Samples s;
+    s.add(1.5);
+    s.add(2.5);
+    s.at(0) = 3.5;                                           // non-const overload: assignment through the reference
+    report(s);
+}
+</run>
+  <p><code>at()</code>처럼 <code>const</code> 여부만 다른 두 함수를 함께 두는 것은 표준 컨테이너가 쓰는 관용구입니다. 수정 가능한 객체에서는 수정 가능한 참조를, <code>const</code> 객체에서는 읽기 전용 참조를 돌려줍니다. 드물게 "논리적으로는 읽기인데 내부 캐시나 뮤텍스는 바꿔야 하는" 경우에는 그 멤버에 <code>mutable</code>을 붙입니다.</p>
+
   <h3>struct와 class의 차이는 기본 접근 권한 하나뿐이다</h3>
   <p>C++에서 <code>struct</code>와 <code>class</code>는 같은 것입니다. 차이는 기본 접근 권한(<code>struct</code>는 public, <code>class</code>는 private)과 기본 상속 방식뿐입니다. 관례적으로 <strong>불변식이 없는 단순 데이터 묶음</strong>은 <code>struct</code>로(모든 필드를 자유롭게 바꿔도 되는 <code>Point</code>나 설정값), <strong>지켜야 할 규칙이 있는 타입</strong>은 <code>class</code>로 씁니다. C 헤더와 공유하는 구조체는 계속 <code>struct</code>로 두면 됩니다.</p>
   <div class="tbl"><table>
@@ -127,6 +168,45 @@ int main() {
       <tr><td><code>vec2_add(a, b)</code></td><td><code>a + b</code> (연산자 오버로딩)</td></tr>
     </tbody>
   </table></div>
+
+  <h3>선언은 헤더에, 정의는 소스에</h3>
+  <p>지금까지의 예제는 실행하기 쉽도록 한 파일에 모두 썼습니다. 실제 프로젝트에서는 C와 같은 방식으로 나눕니다. 헤더에는 클래스 정의(멤버 선언)를, 소스에는 멤버 함수의 정의를 두고, 정의할 때는 <code>클래스이름::</code>을 붙입니다.</p>
+<cpp file="uart.hpp">
+#pragma once                       // or classic #ifndef include guards
+#include <string>
+
+class Uart {
+public:
+    explicit Uart(std::string dev, int baud = 115200);   // default arguments go on the declaration only
+    ~Uart();
+
+    int baud() const { return baud_; }                   // defined inside the class: implicitly inline
+    void send(const std::string& text);
+
+private:
+    std::string dev_;
+    int baud_;
+};
+
+inline int default_baud() { return 115200; }             // a free function defined in a header needs `inline`
+</cpp>
+<cpp file="uart.cpp">
+#include "uart.hpp"
+
+#include <cstdio>
+#include <utility>
+
+Uart::Uart(std::string dev, int baud) : dev_(std::move(dev)), baud_(baud) {}
+Uart::~Uart() = default;
+
+void Uart::send(const std::string& text) {
+    std::printf("[%s] %s\n", dev_.c_str(), text.c_str());   // stand-in for the real write()
+}
+</cpp>
+  <p>C와 다른 점은 <code>inline</code>의 의미입니다. C++에는 <strong>단일 정의 규칙(ODR)</strong>이 있어서, 보통의 함수는 프로그램 전체에서 정의가 하나여야 합니다. 헤더에 일반 함수를 정의하고 두 소스 파일에서 include하면 링커가 "multiple definition" 오류를 냅니다. <code>inline</code>은 "인라인 확장해 달라"는 요청이 아니라 <strong>"이 정의가 여러 번역 단위에 똑같이 나타나도 된다"</strong>는 선언입니다. 클래스 본문 안에 정의한 멤버 함수와 템플릿(8장)은 자동으로 이 성질을 가집니다.</p>
+  <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
+    <p>C에서는 헤더에 <code>struct ring;</code>만 선언하고 정의를 소스에 숨겨(opaque pointer) 내부 배치를 완전히 감출 수 있었습니다. C++ 클래스는 <code>private</code> 멤버도 헤더에 보입니다. 컴파일러가 <code>sizeof</code>를 알아야 객체를 스택에 직접 둘 수 있기 때문입니다. 접근은 막히지만 멤버를 바꾸면 그 헤더를 include한 모든 파일이 다시 컴파일됩니다. 이것이 문제가 되는 라이브러리 경계에서는 내부를 별도 구조체로 빼고 포인터 하나만 두는 pimpl 관용구를 씁니다(6장의 <code>unique_ptr</code>로 구현합니다).</p>
+  </div>
 
   <h3>연산자 오버로딩으로 값 타입을 자연스럽게</h3>
   <p>수학적 값(벡터, 고정소수점, 복소수, 시간 간격)을 표현하는 타입은 연산자를 오버로딩하면 내장 타입처럼 읽힙니다. 출력 연산자 <code>&lt;&lt;</code>를 정의하면 <code>std::cout</code>으로 바로 출력됩니다. C++20의 <code>operator&lt;=&gt;</code>(우주선 연산자)를 <code>= default</code>로 두면 비교 연산자 여섯 개가 한 번에 생깁니다.</p>
@@ -159,8 +239,19 @@ int main() {
               << ", pos == (2.5, -1): " << (pos == Vec2{2.5, -1}) << '\n';
 }
 </run>
+  <div class="call warn"><span class="lab">멤버로 둘까, 비멤버로 둘까</span>
+    <ul>
+      <li>왼쪽 피연산자를 수정하는 연산자(<code>+=</code>, <code>-=</code>, <code>[]</code>, <code>=</code>)는 멤버 함수로 둡니다.</li>
+      <li>새 값을 만드는 대칭 연산자(<code>+</code>, <code>*</code>, <code>==</code>)는 비멤버로 두고 <code>+=</code>를 이용해 구현합니다. 그래야 <code>2.0 * v</code>처럼 왼쪽이 내 타입이 아닌 식도 쓸 수 있습니다.</li>
+      <li><code>&lt;&lt;</code>는 왼쪽 피연산자가 <code>std::ostream</code>이므로 비멤버여야 합니다.</li>
+      <li>의미가 누구에게나 분명할 때만 오버로딩하세요. <code>motor + 5</code>가 무슨 뜻인지 설명이 필요하다면 이름 있는 함수가 낫습니다.</li>
+    </ul>
+  </div>
   <div class="call key"><span class="lab">핵심 정리</span>
     <p>클래스 설계의 출발점은 "이 타입의 불변식은 무엇인가"입니다. 불변식이 있으면 데이터를 private으로 숨기고 생성자에서 세우세요. 읽기 전용 멤버 함수에는 <code>const</code>를 붙이세요. 그러면 <code>const</code> 참조로 넘겨받은 쪽에서도 쓸 수 있습니다.</p>
+  </div>
+  <div class="call key"><span class="lab">읽기만으로는 남지 않는다</span>
+    <p>1~3장의 내용을 직접 써 보는 과제가 <a href="../cpp-track/week01.html">C++ 트랙 1주차</a>에 있습니다. C 프로그램을 C++로 옮기고, 클래스를 백지에서 작성하고, 테스트로 확인합니다. 4장으로 넘어가기 전에 하는 것을 권합니다.</p>
   </div>
   <p>Part I이 끝났습니다. 다음 Part에서는 C++이 C와 가장 크게 달라지는 지점, <strong>소멸자가 자원을 책임지는 방식(RAII)</strong>을 다룹니다.</p>
 

@@ -413,15 +413,21 @@
   const Q = {
     ch1: [
       { q: "C++ 소스에서 C 라이브러리 함수를 쓰려고 C 헤더를 include했더니 링크 오류(undefined reference)가 났다. 가장 흔한 원인은?", o: ["C++ 컴파일러가 C 함수를 지원하지 않아서", "C++ 이름 맹글링 때문에 심벌 이름이 달라져서 — extern \"C\"가 필요", "헤더 파일 확장자가 .h라서", "링커 순서가 반대라서"], a: 1, w: "C++은 오버로딩을 위해 함수 이름에 타입 정보를 섞어 심벌을 만듭니다. C로 컴파일된 라이브러리 심벌과 맞추려면 extern \"C\" 블록으로 선언을 감싸야 합니다." },
-      { q: "C++의 '제로 오버헤드 원칙'에 가장 가까운 설명은?", o: ["C++ 프로그램은 C보다 항상 빠르다", "쓰지 않는 기능에는 비용을 내지 않고, 쓰는 기능은 손으로 짠 코드보다 낫게 만들 수 없다", "모든 추상화는 런타임 비용이 0이다", "C++은 가비지 컬렉터가 없어서 빠르다"], a: 1, w: "Stroustrup의 정의입니다. 예를 들어 가상 함수를 쓰지 않는 클래스에는 vtable 포인터가 생기지 않습니다." }
+      { q: "C++의 '제로 오버헤드 원칙'에 가장 가까운 설명은?", o: ["C++ 프로그램은 C보다 항상 빠르다", "쓰지 않는 기능에는 비용을 내지 않고, 쓰는 기능은 손으로 짠 코드보다 낫게 만들 수 없다", "모든 추상화는 런타임 비용이 0이다", "C++은 가비지 컬렉터가 없어서 빠르다"], a: 1, w: "Stroustrup의 정의입니다. 예를 들어 가상 함수를 쓰지 않는 클래스에는 vtable 포인터가 생기지 않습니다." },
+      { q: "int* p = &v[0]; 을 얻어 둔 뒤 std::vector<int> v에 push_back을 계속해 용량이 바뀌었다. 이후 *p를 읽으면?", o: ["여전히 첫 원소를 읽는다", "p가 자동으로 새 버퍼를 가리킨다", "컴파일 오류가 난다", "해제된 버퍼를 읽는 정의되지 않은 동작이다"], a: 3, w: "재할당은 원소를 새 버퍼로 옮기고 옛 버퍼를 해제합니다. 원소를 가리키던 포인터·참조·반복자는 모두 무효가 됩니다. 인덱스를 들고 있거나 미리 reserve하세요." },
+      { q: "C 소스의 int *p = malloc(sizeof *p); 를 그대로 C++ 컴파일러로 컴파일하면?", o: ["컴파일 오류: void*에서 int*로의 암묵 변환이 없다", "경고만 나고 컴파일된다", "C와 똑같이 컴파일된다", "링크 단계에서 실패한다"], a: 0, w: "C++은 void*를 다른 포인터 타입으로 암묵 변환하지 않습니다. static_cast<int*>가 필요하고, C++다운 코드에서는 애초에 malloc 대신 컨테이너나 스마트 포인터를 씁니다." }
     ],
     ch2: [
       { q: "void bump(int& n) { n++; } 를 bump(5)로 호출하면?", o: ["5가 6이 된다", "컴파일 오류: 비const lvalue 참조는 임시값에 바인딩할 수 없다", "런타임 오류", "경고만 나고 아무 일도 없다"], a: 1, w: "int&는 수정 가능한 '이름 있는 객체'에만 붙습니다. 읽기만 한다면 const int&를 쓰면 임시값도 받을 수 있습니다." },
-      { q: "C의 #define BUF_SIZE 256 을 C++에서 바꾸는 가장 좋은 방법은?", o: ["#define을 그대로 둔다", "constexpr std::size_t BUF_SIZE = 256;", "int BUF_SIZE = 256; (전역 변수)", "enum { BUF_SIZE = 256 }; 만 가능"], a: 1, w: "constexpr 상수는 타입이 있고, 스코프를 따르며, 디버거에 보이고, 컴파일 타임 상수로 쓸 수 있습니다." }
+      { q: "C의 #define BUF_SIZE 256 을 C++에서 바꾸는 가장 좋은 방법은?", o: ["#define을 그대로 둔다", "constexpr std::size_t BUF_SIZE = 256;", "int BUF_SIZE = 256; (전역 변수)", "enum { BUF_SIZE = 256 }; 만 가능"], a: 1, w: "constexpr 상수는 타입이 있고, 스코프를 따르며, 디버거에 보이고, 컴파일 타임 상수로 쓸 수 있습니다." },
+      { q: "const std::string& make() { std::string s = \"x\"; return s; } 의 문제는?", o: ["문제없다. const 참조가 수명을 늘려 준다", "문자열이 두 번 복사된다", "s가 함수 끝에서 소멸해 호출자가 댕글링 참조를 받는다", "컴파일 오류가 난다"], a: 2, w: "수명 연장은 임시 객체를 지역 const 참조에 직접 묶을 때만 일어나고, 반환되는 참조에는 적용되지 않습니다. 컴파일은 되고(-Wall이 경고) 실행 시 정의되지 않은 동작입니다. 값으로 반환하세요." },
+      { q: "std::vector<Sample> v에 대해 for (auto s : v) s.value = 0; 을 실행한 뒤 v의 원소는?", o: ["바뀌지 않는다. s는 각 원소의 복사본이다", "모두 0이 된다", "첫 원소만 0이 된다", "컴파일 오류가 난다"], a: 0, w: "auto s는 원소를 값으로 복사합니다. 원소를 수정하려면 auto&, 읽기만 하려면 const auto&를 씁니다." }
     ],
     ch3: [
       { q: "멤버 함수 뒤에 붙는 const (int size() const;)의 의미는?", o: ["반환값이 const다", "이 함수는 객체 상태를 바꾸지 않는다 — this가 const T*가 된다", "함수가 인라인된다", "함수를 오버라이드할 수 없다"], a: 1, w: "const 객체나 const 참조로는 const 멤버 함수만 호출할 수 있습니다. 읽기 전용 함수에는 습관처럼 붙이세요." },
-      { q: "생성자에서 멤버를 초기화하는 올바른 방법은?", o: ["생성자 본문에서 대입한다", "멤버 초기화 리스트를 쓴다 (const·참조 멤버는 이 방법만 가능)", "memset으로 0을 채운다", "init() 함수를 따로 호출한다"], a: 1, w: "본문에서의 대입은 '기본 생성 후 대입'이고, 초기화 리스트는 '처음부터 그 값으로 생성'입니다. 멤버는 선언 순서대로 초기화된다는 점도 기억하세요." }
+      { q: "생성자에서 멤버를 초기화하는 올바른 방법은?", o: ["생성자 본문에서 대입한다", "멤버 초기화 리스트를 쓴다 (const·참조 멤버는 이 방법만 가능)", "memset으로 0을 채운다", "init() 함수를 따로 호출한다"], a: 1, w: "본문에서의 대입은 '기본 생성 후 대입'이고, 초기화 리스트는 '처음부터 그 값으로 생성'입니다. 멤버는 선언 순서대로 초기화된다는 점도 기억하세요." },
+      { q: "멤버가 int* p_; std::size_t n_; 순서로 선언된 클래스의 생성자 Buf(std::size_t n) : n_(n), p_(new int[n_]) {} 에서 실제 초기화 순서는?", o: ["n_ 다음 p_ (초기화 리스트에 적은 순서)", "컴파일러마다 다르다", "p_ 다음 n_ (선언 순서)이라 p_가 초기화되지 않은 n_을 읽는다", "컴파일 오류가 난다"], a: 2, w: "멤버는 항상 클래스에 선언된 순서로 초기화됩니다. -Wall의 -Wreorder 경고가 이 실수를 알려 줍니다. 선언 순서를 바꾸거나 new int[n]처럼 매개변수를 직접 쓰세요." },
+      { q: "void report(const Sensor& s) 안에서 s.count() 호출만 컴파일되지 않는다. 가장 가능성 높은 원인은?", o: ["count()가 private이다", "s를 값으로 받아야 한다", "Sensor에 기본 생성자가 없다", "count()가 const 멤버 함수가 아니다"], a: 3, w: "const 참조로는 const 멤버 함수만 부를 수 있습니다. 객체를 바꾸지 않는 조회 함수에는 const를 붙이세요." }
     ],
     ch4: [
       { q: "함수 중간에 return이 5개 있고, 열어 둔 파일과 잠근 뮤텍스가 있다. C++다운 정리 방법은?", o: ["각 return 앞에 fclose/unlock을 넣는다", "goto cleanup 패턴", "파일과 락을 소멸자에서 정리하는 객체(RAII)로 감싼다", "atexit()에 등록한다"], a: 2, w: "스코프를 벗어나는 모든 경로(return, break, 예외)에서 소멸자가 실행됩니다. 정리 코드를 한 곳에만 쓰면 됩니다." },
@@ -467,10 +473,12 @@
     items.forEach((it, qi) => {
       const key = ch + "_" + qi, div = document.createElement("div");
       div.className = "qq";
-      div.innerHTML = "<p>" + (qi + 1) + ". " + esc(it.q) + "</p>" + it.o.map((o, oi) => '<button type="button" class="opt" data-oi="' + oi + '">' + esc(o) + "</button>").join("") + '<div class="fb" hidden></div>';
+      const order = it.o.map((_, oi) => oi);
+      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      div.innerHTML = "<p>" + (qi + 1) + ". " + esc(it.q) + "</p>" + order.map(oi => '<button type="button" class="opt" data-oi="' + oi + '">' + esc(it.o[oi]) + "</button>").join("") + '<div class="fb" hidden></div>';
       box.appendChild(div);
       const show = pick => {
-        $$(".opt", div).forEach((b, oi) => { b.classList.toggle("right", oi === it.a); b.classList.toggle("wrong", oi === pick && pick !== it.a); });
+        $$(".opt", div).forEach(b => { const oi = +b.dataset.oi; b.classList.toggle("right", oi === it.a); b.classList.toggle("wrong", oi === pick && pick !== it.a); });
         const fb = $(".fb", div); fb.hidden = false; fb.className = "fb " + (pick === it.a ? "good" : "bad");
         fb.textContent = (pick === it.a ? "정답. " : "오답. ") + it.w;
       };

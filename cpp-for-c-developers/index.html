@@ -61,7 +61,7 @@
     <span class="term">C++</span><span class="op">=</span><span class="term">C</span><span class="op">+</span><span class="term h">RAII</span><span class="op">+</span><span class="term">타입</span><span class="op">+</span><span class="term">템플릿</span>
   </div>
   <p class="lede">C를 이미 아는 사람에게 C++은 새 언어라기보다 “C로 늘 손으로 하던 일을 컴파일러가 대신 지켜 주는 언어”입니다. 이 책은 그 차이를 하나씩, 직접 컴파일하고 실행해 보며 익히도록 만들었습니다. 모든 <code>▶ 실행</code> 버튼은 진짜 컴파일러를 돌립니다.</p>
-  <div class="stats"><span><b>12</b>개 장</span><span><b>35</b>개 실행 예제</span><span><b>7</b>개 실습 벤치</span><span><b>24</b>개 확인 문제</span><span><b>1</b>개 완성 프로젝트</span></div>
+  <div class="stats"><span><b>12</b>개 장</span><span><b>41</b>개 실행 예제</span><span><b>7</b>개 실습 벤치</span><span><b>30</b>개 확인 문제</span><span><b>1</b>개 완성 프로젝트</span></div>
 </header>
 
 <section class="col" id="howto" style="padding-block:8px 8px">
@@ -78,7 +78,7 @@
 <section class="chapter col" id="ch1">
   <div class="eyebrow">Part I · C에서 C++로 — 1장</div>
   <h2>C 개발자를 위한 C++ 지도</h2>
-  <p class="goal">이 장을 마치면: C++이 C와 어떤 관계인지 설명할 수 있고, 첫 C++ 프로그램을 컴파일·실행할 수 있으며, C 코드를 C++로 옮길 때 깨지는 지점과 <code>extern "C"</code>가 필요한 이유를 말할 수 있습니다.</p>
+  <p class="goal">이 장을 마치면: C++이 C와 어떤 관계인지 설명할 수 있고, 첫 C++ 프로그램을 컴파일·실행할 수 있으며, <code>std::string</code>과 <code>std::vector</code>를 C의 버퍼와 길이 변수 대신 쓸 수 있고, C 코드를 C++로 옮길 때 깨지는 지점과 <code>extern "C"</code>가 필요한 이유를 말할 수 있습니다.</p>
 
   <h3>C++은 C 위에 쌓아 올린 언어다</h3>
   <p>C++은 Bjarne Stroustrup이 1979년 벨 연구소에서 "C with Classes"라는 이름으로 시작해 1983년에 지금 이름을 얻었습니다. 출발점은 단순했습니다. <strong>C의 효율과 하드웨어 접근성은 그대로 두고, 큰 프로그램을 짤 때 필요한 추상화 도구를 더한다.</strong> 그래서 C++의 거의 모든 기능은 "C로 손으로 하던 패턴"을 언어가 직접 지원하도록 만든 것입니다. 구조체와 그 구조체를 다루는 함수 묶음은 클래스가 되었고, <code>init</code>/<code>cleanup</code> 짝은 생성자/소멸자가 되었고, 함수 포인터 테이블은 가상 함수가 되었고, 매크로로 흉내 내던 제네릭 코드는 템플릿이 되었습니다.</p>
@@ -135,6 +135,65 @@ int main() {
 }
 </code></pre></div>
 
+  <h3>string과 vector: 버퍼와 길이를 따로 들고 다니지 않는다</h3>
+  <p>위 두 예제에 이미 나온 <code>std::string</code>과 <code>std::vector</code>는 이 책의 모든 장에서 씁니다. 둘 다 <strong>힙에 잡은 버퍼의 주소, 현재 길이(size), 확보해 둔 용량(capacity)</strong>을 한 객체가 들고 있는 타입입니다. C에서 포인터, 길이 변수, 용량 변수를 따로 관리하고 <code>realloc</code>과 <code>free</code>를 직접 부르던 일을 객체가 대신합니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>C에서 하던 일</th><th>C++</th><th>달라지는 점</th></tr></thead>
+    <tbody>
+      <tr><td><code>char buf[64]; strncpy(...)</code></td><td><code>std::string s = "imu";</code></td><td>길이 제한과 잘림이 없다</td></tr>
+      <tr><td><code>strlen(s)</code></td><td><code>s.size()</code></td><td>저장된 길이를 읽으므로 O(1)</td></tr>
+      <tr><td><code>strcmp(a, b) == 0</code></td><td><code>a == b</code></td><td>주소가 아니라 내용을 비교</td></tr>
+      <tr><td><code>strcat(a, b)</code></td><td><code>a += b</code></td><td>버퍼가 모자라면 스스로 늘린다</td></tr>
+      <tr><td><code>malloc(n * sizeof(T))</code> + 길이 변수</td><td><code>std::vector&lt;T&gt; v(n);</code></td><td><code>v.size()</code>가 항상 따라다닌다</td></tr>
+      <tr><td><code>realloc</code> 후 포인터 갱신</td><td><code>v.push_back(x)</code></td><td>용량이 차면 더 큰 버퍼로 옮긴다</td></tr>
+      <tr><td><code>free(p)</code></td><td>(없음)</td><td>스코프를 벗어날 때 소멸자가 해제</td></tr>
+      <tr><td><code>arr[i]</code></td><td><code>v[i]</code> 또는 <code>v.at(i)</code></td><td><code>[]</code>는 검사 없음, <code>at</code>은 범위를 벗어나면 예외(10장)</td></tr>
+    </tbody>
+  </table></div>
+  <p>아래 예제는 벡터가 자라는 과정을 보여 줍니다. 용량이 바뀔 때마다 <strong>버퍼의 주소도 바뀐다</strong>는 점을 출력에서 확인하세요. 이 사실 하나가 C++에서 가장 흔한 버그의 원인입니다.</p>
+<div class="code run"><div class="bar"><span class="fn">containers.cpp</span><span class="acts"><button type="button" class="cp">복사</button><button type="button" class="eb">편집</button><button type="button" class="rb">▶ 실행</button></span></div><pre><code data-lang="cpp">#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+// True when the characters live inside the string object itself (no heap allocation).
+bool stored_inside_object(const std::string&amp; s) {
+    auto begin = reinterpret_cast&lt;std::uintptr_t&gt;(&amp;s);
+    auto chars = reinterpret_cast&lt;std::uintptr_t&gt;(s.data());
+    return chars &gt;= begin &amp;&amp; chars &lt; begin + sizeof(s);
+}
+
+int main() {
+    std::vector&lt;int&gt; v;                              // empty: owns no buffer yet
+    std::size_t last_capacity = v.capacity();
+    for (int i = 0; i &lt; 20; ++i) {
+        v.push_back(i * i);                          // grows by itself
+        if (v.capacity() != last_capacity) {         // capacity changed =&gt; the buffer was reallocated
+            std::printf("size %2zu  capacity %2zu  buffer at %p\n",
+                        v.size(), v.capacity(), static_cast&lt;void*&gt;(v.data()));
+            last_capacity = v.capacity();
+        }
+    }
+    v.reserve(1000);                                 // one allocation up front: no more moves until 1000
+    std::printf("after reserve: size %zu  capacity %zu\n", v.size(), v.capacity());
+
+    std::string shortName = "imu";
+    std::string longName = "front-left-wheel-encoder-with-a-long-name";
+    std::printf("sizeof(std::string) = %zu\n", sizeof(std::string));
+    std::printf("\"%s\" stored inside the object: %s\n", shortName.c_str(), stored_inside_object(shortName) ? "yes" : "no");
+    std::printf("\"%s\" stored inside the object: %s\n", longName.c_str(), stored_inside_object(longName) ? "yes" : "no");
+}   // v, shortName and longName free their buffers here
+</code></pre></div>
+  <p>출력에서 두 가지를 읽을 수 있습니다. 첫째, 벡터는 용량이 찰 때마다 더 큰 버퍼를 잡고 원소를 옮깁니다(GCC는 두 배씩 늘립니다). 그래서 <code>push_back</code> 한 번의 평균 비용은 상수이지만, 가끔 한 번은 전체 복사가 일어납니다. 크기를 미리 안다면 <code>reserve</code>로 한 번에 잡으세요. 둘째, 짧은 문자열은 힙을 쓰지 않고 객체 안의 작은 버퍼에 들어갑니다. 이것을 <strong>SSO</strong>(small string optimization)라고 하며, 센서 이름이나 짧은 키 같은 문자열에 할당 비용이 들지 않는 이유입니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>재할당은 원소를 가리키던 포인터와 참조를 무효로 만듭니다.</strong> <code>int* p = &amp;v[0];</code>을 얻어 둔 뒤 <code>push_back</code>으로 용량이 바뀌면 <code>p</code>는 해제된 메모리를 가리킵니다. 포인터 대신 인덱스를 들고 있거나, 먼저 <code>reserve</code>하세요.</li>
+      <li><code>v[i]</code>는 C 배열처럼 범위를 검사하지 않습니다. 범위를 벗어난 접근은 정의되지 않은 동작입니다.</li>
+      <li><code>std::vector&lt;int&gt; v(8);</code>은 원소 8개(모두 0), <code>std::vector&lt;int&gt; v{8};</code>은 값이 8인 원소 1개입니다. 괄호와 중괄호가 다른 생성자를 고릅니다.</li>
+      <li><code>s.c_str()</code>이 돌려주는 포인터는 <code>s</code>가 살아 있고 수정되지 않는 동안만 유효합니다. C API에 넘기고 바로 쓰는 용도로만 쓰세요.</li>
+    </ul>
+  </div>
+
   <h3>컴파일 모델은 그대로다 — 이름만 바뀐다</h3>
   <p>C++도 C와 똑같이 <strong>전처리 → 컴파일 → 링크</strong>를 거칩니다. 헤더와 소스를 나누고, 헤더 가드를 쓰고, 오브젝트 파일을 링커가 묶습니다. Makefile이나 CMake 지식도 그대로 씁니다. 결정적으로 다른 점은 하나, <strong>이름 맹글링(name mangling)</strong>입니다.</p>
   <figure class="fig">
@@ -175,6 +234,12 @@ void sensor_close(int fd);
     <p>C++의 설계 원칙은 <strong>제로 오버헤드</strong>입니다. Stroustrup의 표현을 빌리면 "쓰지 않는 것에는 비용을 내지 않고, 쓰는 것은 손으로 짜도 더 낫게 만들 수 없다"입니다. 가상 함수를 쓰지 않는 클래스는 C 구조체와 크기가 같고, 템플릿은 컴파일 타임에 펼쳐지며, <code>std::array</code>는 C 배열과 메모리 배치가 같습니다. 펌웨어나 커널 가까운 코드에서도 C++을 쓸 수 있는 이유입니다. 다만 예외, RTTI, 동적 할당처럼 비용이 있는 기능은 프로젝트마다 끄거나 제한합니다(<code>-fno-exceptions</code>, <code>-fno-rtti</code>).</p>
   </div>
 
+  <h3>경고와 sanitizer를 켜고 시작한다</h3>
+  <p>C++은 C보다 컴파일러가 잡아 주는 것이 많지만, 켜야 잡습니다. 아래 두 줄을 기본 빌드 명령으로 삼으세요. 첫 줄은 평소 빌드, 둘째 줄은 테스트를 돌릴 때 쓰는 빌드입니다.</p>
+  <div class="code"><div class="bar"><span class="fn">terminal</span></div><pre><code>g++ -std=c++20 -Wall -Wextra -Wpedantic -O1 -g main.cpp -o main
+g++ -std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined main.cpp -o main_san</code></pre></div>
+  <p><strong>AddressSanitizer</strong>는 범위를 벗어난 접근, 해제 후 사용, 이중 해제, 누수를 실행 중에 잡아 정확한 줄 번호와 함께 알려 줍니다. <strong>UBSan</strong>은 부호 있는 정수 오버플로, 잘못 정렬된 포인터 사용 같은 정의되지 않은 동작을 잡습니다. 실행 속도가 두 배쯤 느려지고 메모리를 더 쓰므로 제품 빌드에는 넣지 않고, 테스트와 개발 빌드에 씁니다. 위의 벡터 재할당 버그처럼 "돌아가는 것처럼 보이는" 오류를 가장 빨리 찾는 방법입니다. 이 책의 실행 예제는 일부러 오류를 보여 주는 것을 빼면 <code>-Wall -Wextra</code>에서 경고 없이 컴파일됩니다.</p>
+
   <h3>C++은 C의 상위 집합이 아니다</h3>
   <p>"C 코드는 C++ 컴파일러로도 컴파일된다"는 말은 대체로 맞지만 완전히 맞지는 않습니다. C++은 타입 검사가 더 엄격하고, 키워드가 더 많고, 몇몇 규칙이 다릅니다. 아래 벤치에서 직접 판정해 보세요. 확신이 없으면 아래 실행 예제에 코드를 붙여 넣고 컴파일러에게 물어보면 됩니다.</p>
 
@@ -210,7 +275,7 @@ int main() {
 <section class="chapter col" id="ch2">
   <div class="eyebrow">Part I · C에서 C++로 — 2장</div>
   <h2>더 나은 C: 참조·const·오버로딩</h2>
-  <p class="goal">이 장을 마치면: 포인터 대신 참조를 써야 할 때를 구분하고, 매크로를 <code>constexpr</code>·인라인 함수·템플릿으로 바꿀 수 있으며, 오버로딩·기본 인자·<code>auto</code>·중괄호 초기화를 C 코드 개선에 바로 쓸 수 있습니다.</p>
+  <p class="goal">이 장을 마치면: 포인터 대신 참조를 써야 할 때를 구분하고, 댕글링 참조가 생기는 코드를 알아볼 수 있으며, 매크로를 <code>constexpr</code>·인라인 함수·템플릿으로 바꿀 수 있으며, 오버로딩·기본 인자·<code>auto</code>·범위 for·이름 있는 캐스트를 C 코드 개선에 바로 쓸 수 있습니다.</p>
   <p>1장에서 C++이 C 위에 쌓은 언어라고 했습니다. 이 장의 기능들은 클래스가 없어도 쓸 수 있어서, 기존 C 코드를 C++로 옮길 때 가장 먼저 효과를 봅니다.</p>
 
   <h3>참조는 '널이 될 수 없는 별명'이다</h3>
@@ -276,6 +341,52 @@ int main() {
     </ul>
   </div>
 
+  <h3>참조가 붙을 수 있는 것과 없는 것</h3>
+  <p>참조를 쓸 때 꼭 알아야 할 규칙이 두 가지 더 있습니다. 첫째는 <strong>무엇에 붙을 수 있는가</strong>입니다. 비<code>const</code> 참조(<code>T&amp;</code>)는 이름이 있는 객체에만 붙습니다. 곧 사라질 임시 객체를 수정해 봐야 그 결과를 볼 사람이 없으므로, 컴파일러가 실수로 보고 막습니다. <code>const</code> 참조(<code>const T&amp;</code>)는 읽기만 하므로 임시 객체에도 붙습니다. 그래서 "읽기만 하는 매개변수는 <code>const T&amp;</code>"가 기본값입니다. 변수도, 리터럴도, 함수가 돌려준 값도 모두 받을 수 있기 때문입니다.</p>
+<div class="code run"><div class="bar"><span class="fn">binding.cpp</span><span class="acts"><button type="button" class="cp">복사</button><button type="button" class="eb">편집</button><button type="button" class="rb">▶ 실행</button></span></div><pre><code data-lang="cpp">#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+void shout(std::string&amp; s) { s += "!"; }                    // wants to modify the caller's object
+std::size_t length(const std::string&amp; s) { return s.size(); }
+
+int main() {
+    std::string name = "lidar";
+    shout(name);                                             // OK: name is a named object (an lvalue)
+    std::cout &lt;&lt; name &lt;&lt; ' ' &lt;&lt; length(name) &lt;&lt; '\n';
+
+    std::cout &lt;&lt; length("a temporary string") &lt;&lt; '\n';       // OK: const&amp; binds to a temporary std::string
+    shout(std::string("temp"));                              // ERROR: the "!" would be added to a temporary - delete me
+}
+</code></pre></div>
+  <p>둘째는 <strong>얼마나 오래 유효한가</strong>입니다. 참조는 객체의 수명을 늘려 주지 않습니다. 참조가 가리키던 객체가 먼저 사라지면 <strong>댕글링 참조</strong>(dangling reference)가 되고, 그것을 읽는 것은 정의되지 않은 동작입니다. C에서 지역 변수의 주소를 반환하던 버그와 같은데, <code>&amp;</code>나 <code>*</code>가 보이지 않아 눈에 덜 띕니다.</p>
+<div class="code"><div class="bar"><span class="fn">dangling.cpp</span><span class="acts"><button type="button" class="cp">복사</button></span></div><pre><code data-lang="cpp">// Fine: returns one of the caller's own objects, which outlive the call.
+const std::string&amp; longer(const std::string&amp; a, const std::string&amp; b) {
+    return a.size() &gt;= b.size() ? a : b;
+}
+
+// BUG: label is destroyed when the function returns; the caller gets a dangling reference.
+const std::string&amp; make_label(int id) {
+    std::string label = "sensor-" + std::to_string(id);
+    return label;                          // g++ -Wall: "reference to local variable returned"
+}
+
+// Fix: return by value. The compiler builds the result directly in the caller's variable (chapter 5).
+std::string make_label_ok(int id) {
+    return "sensor-" + std::to_string(id);
+}
+
+// Subtle: both arguments are temporaries that die at the end of this statement,
+// so r dangles on the next line even though longer() itself is correct.
+const std::string&amp; r = longer("front", "rear-left");
+</code></pre></div>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li>지역 변수의 참조나 포인터를 반환하지 마세요. 값으로 반환하는 것이 기본이고, 대개 복사 비용도 들지 않습니다(5장).</li>
+      <li>참조를 반환하는 함수는 "이 참조가 무엇을 가리키고, 그것이 언제까지 살아 있는가"를 답할 수 있을 때만 쓰세요. 멤버를 돌려주는 조회 함수(<code>const std::string&amp; name() const</code>)가 대표적인 안전한 경우입니다.</li>
+      <li>임시 객체는 그것이 만들어진 문장이 끝날 때 사라집니다. 지역 <code>const</code> 참조에 직접 묶은 임시 객체만 예외적으로 그 참조의 스코프까지 살아남습니다.</li>
+    </ul>
+  </div>
+
   <h3>매크로를 은퇴시키는 세 가지 도구</h3>
   <p>C 코드베이스의 매크로는 대개 세 종류입니다. 상수, 짧은 함수, 타입에 무관한 코드. C++은 셋 모두에 타입과 스코프가 있는 대안을 줍니다.</p>
   <div class="tbl"><table>
@@ -313,6 +424,23 @@ int main() {
 }
 </code></pre></div>
 
+  <h3>const를 읽는 법, 그리고 constexpr와의 차이</h3>
+  <p><code>const</code>는 "이 이름을 통해서는 바꾸지 않는다"는 약속입니다. 포인터에서는 <code>*</code>를 기준으로 왼쪽의 <code>const</code>는 가리키는 값에, 오른쪽의 <code>const</code>는 포인터 자신에 걸립니다. C와 같은 규칙이지만, C++에서는 함수 시그니처의 <code>const</code>가 오버로딩과 호출 가능 여부를 결정하므로 훨씬 엄격하게 지킵니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>선언</th><th>바꿀 수 없는 것</th><th>비고</th></tr></thead>
+    <tbody>
+      <tr><td><code>const int* p</code> (= <code>int const* p</code>)</td><td>가리키는 값</td><td><code>p</code>가 다른 곳을 가리키게 할 수는 있다</td></tr>
+      <tr><td><code>int* const p</code></td><td>포인터 자신</td><td>가리키는 값은 바꿀 수 있다. 참조가 이것과 비슷하다</td></tr>
+      <tr><td><code>const int&amp; r</code></td><td><code>r</code>을 통한 수정</td><td>원본 객체는 <code>const</code>가 아닐 수 있다</td></tr>
+      <tr><td><code>const int n = read_config();</code></td><td>초기화 이후의 <code>n</code></td><td>값은 실행 시간에 정해져도 된다</td></tr>
+      <tr><td><code>constexpr int n = 8;</code></td><td><code>n</code></td><td>값이 컴파일 타임에 정해져야 한다. 배열 크기, <code>static_assert</code>, 템플릿 인자에 쓸 수 있다</td></tr>
+    </tbody>
+  </table></div>
+  <p>정리하면 <code>const</code>는 "바꾸지 않겠다", <code>constexpr</code>는 "컴파일 타임에 값을 안다"입니다. 테이블 크기, 레지스터 오프셋, 비트 마스크처럼 컴파일 타임 상수가 필요한 곳에는 <code>constexpr</code>를, 실행 중에 한 번 정해지고 바뀌지 않는 값에는 <code>const</code>를 씁니다.</p>
+  <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
+    <p>C에서 <code>const int N = 8; int a[N];</code>은 파일 범위에서 오류입니다(<code>N</code>이 상수식이 아니기 때문). C++에서는 상수로 초기화한 <code>const</code> 정수를 상수식으로 쓸 수 있고, 네임스페이스 범위의 <code>const</code> 객체는 기본으로 내부 링크(C의 <code>static</code>)를 가집니다. 그래서 C++에서는 헤더에 <code>const</code>/<code>constexpr</code> 상수를 두어도 중복 정의 링크 오류가 나지 않고, <code>#define</code>이나 <code>enum</code> 트릭이 필요 없습니다.</p>
+  </div>
+
   <h3>같은 이름, 다른 매개변수: 오버로딩과 기본 인자</h3>
   <p>C에서는 <code>print_int</code>, <code>print_double</code>, <code>print_str</code>처럼 타입마다 이름을 지어야 했습니다. C++에서는 이름 하나에 매개변수 타입만 다르게 여러 함수를 둘 수 있고, 컴파일러가 인자 타입을 보고 고릅니다(그림 1-1의 맹글링이 이것을 가능하게 합니다). <strong>기본 인자</strong>는 자주 쓰는 값을 생략하게 해 줍니다.</p>
 <div class="code run"><div class="bar"><span class="fn">overload.cpp</span><span class="acts"><button type="button" class="cp">복사</button><button type="button" class="eb">편집</button><button type="button" class="rb">▶ 실행</button></span></div><pre><code data-lang="cpp">#include &lt;cstdint&gt;
@@ -338,6 +466,24 @@ int main() {
     write(0x40000000, 0xFF);
 }
 </code></pre></div>
+  <p>컴파일러가 후보를 고르는 순서를 직접 확인해 보세요. <strong>정확한 일치 → 승격(작은 정수 → <code>int</code>, <code>float</code> → <code>double</code>) → 표준 변환</strong> 순서입니다. 같은 등급의 후보가 둘이면 모호하다는 오류가 납니다.</p>
+<div class="code run"><div class="bar"><span class="fn">which.cpp</span><span class="acts"><button type="button" class="cp">복사</button><button type="button" class="eb">편집</button><button type="button" class="rb">▶ 실행</button></span></div><pre><code data-lang="cpp">#include &lt;iostream&gt;
+
+void show(int)         { std::cout &lt;&lt; "int\n"; }
+void show(double)      { std::cout &lt;&lt; "double\n"; }
+void show(const char*) { std::cout &lt;&lt; "const char*\n"; }
+
+int main() {
+    short s = 1;
+    float f = 1.5f;
+    show(42);       // exact match
+    show(s);        // promotion: short -&gt; int
+    show(f);        // promotion: float -&gt; double
+    show(true);     // promotion: bool -&gt; int
+    show("text");   // exact match (array-to-pointer)
+    // show(1L);    // uncomment: ambiguous - long -&gt; int and long -&gt; double are both conversions
+}
+</code></pre></div>
   <div class="call warn"><span class="lab">흔한 함정</span>
     <p>오버로딩은 정확한 일치, 승격, 변환 순으로 후보를 고릅니다. <code>f(long)</code>과 <code>f(double)</code>만 있을 때 <code>f(1)</code>은 둘 다 '변환'이라 모호하다는 오류가 납니다. 또 <code>f(int*)</code>와 <code>f(int)</code>가 있을 때 <code>f(NULL)</code>은 <code>f(int)</code>를 부를 수 있습니다. 그래서 C++11부터는 널 포인터에 <code>nullptr</code>를 씁니다.</p>
   </div>
@@ -361,9 +507,78 @@ int main() {
     std::cout &lt;&lt; a &lt;&lt; ' ' &lt;&lt; b &lt;&lt; ' ' &lt;&lt; (p == nullptr) &lt;&lt; '\n';
 }
 </code></pre></div>
+  <p>범위 for의 변수 선언은 세 가지 형태가 있고, 차이는 2장 첫머리의 값·참조 규칙 그대로입니다. 아래를 실행해 첫 번째 루프가 벡터를 바꾸지 못하는 것을 확인하세요.</p>
+<div class="code run"><div class="bar"><span class="fn">rangefor.cpp</span><span class="acts"><button type="button" class="cp">복사</button><button type="button" class="eb">편집</button><button type="button" class="rb">▶ 실행</button></span></div><pre><code data-lang="cpp">#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+struct Sample {
+    std::string tag;
+    double value;
+};
+
+int main() {
+    std::vector&lt;Sample&gt; v = {{"imu", 1.0}, {"odom", 2.0}};
+
+    for (auto s : v) s.value *= 10;            // s is a COPY of each element (the string is copied too)
+    std::cout &lt;&lt; v[0].value &lt;&lt; ' ' &lt;&lt; v[1].value &lt;&lt; "   &lt;- unchanged\n";
+
+    for (auto&amp; s : v) s.value *= 10;           // s IS each element
+    std::cout &lt;&lt; v[0].value &lt;&lt; ' ' &lt;&lt; v[1].value &lt;&lt; " &lt;- modified\n";
+
+    for (const auto&amp; s : v) {                  // read-only access, no copy
+        std::cout &lt;&lt; s.tag &lt;&lt; ": same object as v[0]? " &lt;&lt; std::boolalpha &lt;&lt; (&amp;s == &amp;v[0]) &lt;&lt; '\n';
+        // s.value = 0;                        // uncomment: error, s is const
+    }
+}
+</code></pre></div>
+  <div class="call key"><span class="lab">범위 for 선택 규칙</span>
+    <ul>
+      <li>읽기만 → <code>for (const auto&amp; x : v)</code>. 기본값으로 삼으세요.</li>
+      <li>원소를 수정 → <code>for (auto&amp; x : v)</code></li>
+      <li><code>int</code>, <code>double</code>처럼 복사가 싼 원소 → <code>for (auto x : v)</code>도 괜찮습니다.</li>
+      <li>루프 안에서 그 컨테이너에 <code>push_back</code>이나 삭제를 하지 마세요. 1장에서 본 재할당이 순회를 깨뜨립니다.</li>
+    </ul>
+  </div>
   <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
     <p><code>auto</code>를 "타입을 숨기는 것"으로 느낄 수 있습니다. 기준은 간단합니다. 타입이 오른쪽에 이미 보이거나(<code>auto p = std::make_unique&lt;Dev&gt;()</code>) 타입 이름이 길고 의미가 없을 때(<code>std::map&lt;std::string, int&gt;::const_iterator</code>) 쓰고, 숫자 타입처럼 정확한 크기가 중요할 때는 명시하세요. <code>auto x = 0;</code>은 <code>int</code>이지 <code>uint32_t</code>가 아닙니다.</p>
   </div>
+  <h3>C 캐스트 대신 이름 있는 캐스트</h3>
+  <p>C의 <code>(T)x</code>는 숫자 변환, <code>const</code> 제거, 포인터 재해석을 가리지 않고 한 문법으로 해 버립니다. 무엇을 의도했는지 코드에 남지 않고, 검색도 어렵습니다. C++은 의도별로 이름이 다른 캐스트를 주고, 각 캐스트는 자기 일만 합니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>캐스트</th><th>하는 일</th><th>쓰는 곳</th></tr></thead>
+    <tbody>
+      <tr><td><code>static_cast&lt;T&gt;(x)</code></td><td>컴파일러가 아는 관련 타입 사이의 변환</td><td>숫자 변환, <code>void*</code> → <code>T*</code>, <code>enum</code> ↔ 정수. 일상적으로 쓰는 캐스트</td></tr>
+      <tr><td><code>reinterpret_cast&lt;T&gt;(x)</code></td><td>비트를 그대로 두고 다른 타입으로 읽기</td><td>레지스터 주소, 바이트 단위로 들여다보기. 하드웨어 경계에서만</td></tr>
+      <tr><td><code>const_cast&lt;T&gt;(x)</code></td><td><code>const</code> 제거</td><td><code>const</code>를 안 붙인 오래된 C API 호출. 그 밖에는 설계를 다시 보라는 신호</td></tr>
+      <tr><td><code>dynamic_cast&lt;T&gt;(x)</code></td><td>실행 시간에 실제 타입을 확인하는 변환</td><td>상속 계층(7장)</td></tr>
+    </tbody>
+  </table></div>
+<div class="code run"><div class="bar"><span class="fn">casts.cpp</span><span class="acts"><button type="button" class="cp">복사</button><button type="button" class="eb">편집</button><button type="button" class="rb">▶ 실행</button></span></div><pre><code data-lang="cpp">#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+
+int main() {
+    double ratio = 0.756;
+    int percent = static_cast&lt;int&gt;(ratio * 100);              // numeric conversion, visible in review
+
+    void* raw = std::malloc(4 * sizeof(std::uint32_t));
+    auto* words = static_cast&lt;std::uint32_t*&gt;(raw);            // void* -&gt; T*: implicit in C, explicit in C++
+    words[0] = 0x11223344;
+
+    auto* bytes = reinterpret_cast&lt;unsigned char*&gt;(words);     // look at the same memory as raw bytes
+    std::printf("percent=%d  first byte=0x%02X  (%s-endian)\n",
+                percent, static_cast&lt;unsigned&gt;(bytes[0]), bytes[0] == 0x44 ? "little" : "big");
+
+    // int* p = static_cast&lt;int*&gt;(&amp;ratio);   // uncomment: error - static_cast refuses unrelated pointer types
+    // int* q = (int*)&amp;ratio;                // the C cast compiles silently; reading *q is undefined behavior
+    std::free(raw);
+}
+</code></pre></div>
+  <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
+    <p>메모리 맵 레지스터 접근은 C++에서도 같은 모양입니다: <code>auto* reg = reinterpret_cast&lt;volatile std::uint32_t*&gt;(0x40021000);</code>. 달라지는 것은 위험한 재해석이 <code>reinterpret_cast</code>라는 이름으로 드러나, 코드 리뷰에서 그 단어만 검색하면 하드웨어 경계와 타입 규칙을 우회한 곳을 모두 찾을 수 있다는 점입니다. 임의의 객체를 다른 타입으로 읽는 것은 대부분 정의되지 않은 동작이고, 바이트(<code>unsigned char</code>, <code>std::byte</code>)로 들여다보는 것만 항상 허용됩니다.</p>
+  </div>
+
   <p>여기까지가 "클래스 없는 C++"입니다. 다음 장에서는 C에서 구조체와 함수 묶음으로 만들던 모듈을 클래스로 옮깁니다.</p>
 
   <div class="quiz" data-quiz="ch2"><h4>확인 문제</h4></div>
@@ -374,7 +589,7 @@ int main() {
 <section class="chapter col" id="ch3">
   <div class="eyebrow">Part I · C에서 C++로 — 3장</div>
   <h2>클래스: 데이터와 함수를 묶다</h2>
-  <p class="goal">이 장을 마치면: C의 "구조체 + 함수 묶음" 모듈을 클래스로 옮길 수 있고, 생성자·소멸자·접근 제어·<code>const</code> 멤버 함수로 불변식(invariant)을 지키는 타입을 설계할 수 있으며, 연산자 오버로딩으로 값 타입을 자연스럽게 쓰게 만들 수 있습니다.</p>
+  <p class="goal">이 장을 마치면: C의 "구조체 + 함수 묶음" 모듈을 클래스로 옮길 수 있고, 생성자·소멸자·접근 제어·<code>const</code> 멤버 함수로 불변식(invariant)을 지키는 타입을 설계할 수 있으며, 클래스를 헤더와 소스로 나눌 때 <code>inline</code>이 필요한 곳을 알고, 연산자 오버로딩으로 값 타입을 자연스럽게 쓰게 만들 수 있습니다.</p>
   <p>2장의 참조와 <code>const</code>는 이 장에서 바로 쓰입니다. 클래스의 멤버 함수는 결국 "<code>this</code>라는 숨은 포인터를 받는 함수"이기 때문입니다.</p>
 
   <h3>모든 클래스는 C의 모듈 패턴에서 출발한다</h3>
@@ -483,6 +698,46 @@ int main() {
     <p>멤버는 <strong>초기화 리스트에 적은 순서가 아니라 클래스에 선언된 순서</strong>로 초기화됩니다. <code>: size_(n), buf_(new int[size_])</code>라고 써도 <code>buf_</code>가 먼저 선언되어 있으면 초기화되지 않은 <code>size_</code>를 읽습니다. <code>-Wall</code>이 <code>-Wreorder</code> 경고로 알려 주니 경고를 꺼 두지 마세요.</p>
   </div>
 
+  <h3>const 멤버 함수: 읽기 전용이라는 약속을 타입에 적는다</h3>
+  <p>멤버 함수 뒤의 <code>const</code>는 "이 함수는 객체를 바꾸지 않는다"는 약속이고, 컴파일러가 검사합니다. 그 함수 안에서 <code>this</code>는 <code>const T*</code>가 되어 멤버를 수정할 수 없습니다. 반대 방향이 더 중요합니다. <strong><code>const</code> 객체나 <code>const</code> 참조로는 <code>const</code> 멤버 함수만 부를 수 있습니다.</strong> 2장에서 큰 객체는 <code>const T&amp;</code>로 넘긴다고 했으므로, 조회 함수에 <code>const</code>를 빠뜨리면 그 클래스는 거의 모든 호출자에게 쓸모가 없어집니다.</p>
+<div class="code run"><div class="bar"><span class="fn">const_member.cpp</span><span class="acts"><button type="button" class="cp">복사</button><button type="button" class="eb">편집</button><button type="button" class="rb">▶ 실행</button></span></div><pre><code data-lang="cpp">#include &lt;cstddef&gt;
+#include &lt;iostream&gt;
+#include &lt;vector&gt;
+
+class Samples {
+public:
+    void add(double v) { data_.push_back(v); }
+
+    double mean() const {                                    // promise: does not modify *this
+        double sum = 0;
+        for (double v : data_) sum += v;
+        return data_.empty() ? 0.0 : sum / static_cast&lt;double&gt;(data_.size());
+    }
+    std::size_t count() { return data_.size(); }             // forgot const - fix me!
+
+    double&amp; at(std::size_t i) { return data_[i]; }               // called on a non-const object: read/write
+    const double&amp; at(std::size_t i) const { return data_[i]; }   // called on a const object: read-only
+
+private:
+    std::vector&lt;double&gt; data_;
+};
+
+void report(const Samples&amp; s) {                              // callers pass big objects by const reference
+    std::cout &lt;&lt; "mean  " &lt;&lt; s.mean() &lt;&lt; '\n';               // OK: mean() is const
+    std::cout &lt;&lt; "first " &lt;&lt; s.at(0) &lt;&lt; '\n';                // OK: picks the const overload of at()
+    std::cout &lt;&lt; "count " &lt;&lt; s.count() &lt;&lt; '\n';              // ERROR: count() is not a const member function
+}
+
+int main() {
+    Samples s;
+    s.add(1.5);
+    s.add(2.5);
+    s.at(0) = 3.5;                                           // non-const overload: assignment through the reference
+    report(s);
+}
+</code></pre></div>
+  <p><code>at()</code>처럼 <code>const</code> 여부만 다른 두 함수를 함께 두는 것은 표준 컨테이너가 쓰는 관용구입니다. 수정 가능한 객체에서는 수정 가능한 참조를, <code>const</code> 객체에서는 읽기 전용 참조를 돌려줍니다. 드물게 "논리적으로는 읽기인데 내부 캐시나 뮤텍스는 바꿔야 하는" 경우에는 그 멤버에 <code>mutable</code>을 붙입니다.</p>
+
   <h3>struct와 class의 차이는 기본 접근 권한 하나뿐이다</h3>
   <p>C++에서 <code>struct</code>와 <code>class</code>는 같은 것입니다. 차이는 기본 접근 권한(<code>struct</code>는 public, <code>class</code>는 private)과 기본 상속 방식뿐입니다. 관례적으로 <strong>불변식이 없는 단순 데이터 묶음</strong>은 <code>struct</code>로(모든 필드를 자유롭게 바꿔도 되는 <code>Point</code>나 설정값), <strong>지켜야 할 규칙이 있는 타입</strong>은 <code>class</code>로 씁니다. C 헤더와 공유하는 구조체는 계속 <code>struct</code>로 두면 됩니다.</p>
   <div class="tbl"><table>
@@ -496,6 +751,43 @@ int main() {
       <tr><td><code>vec2_add(a, b)</code></td><td><code>a + b</code> (연산자 오버로딩)</td></tr>
     </tbody>
   </table></div>
+
+  <h3>선언은 헤더에, 정의는 소스에</h3>
+  <p>지금까지의 예제는 실행하기 쉽도록 한 파일에 모두 썼습니다. 실제 프로젝트에서는 C와 같은 방식으로 나눕니다. 헤더에는 클래스 정의(멤버 선언)를, 소스에는 멤버 함수의 정의를 두고, 정의할 때는 <code>클래스이름::</code>을 붙입니다.</p>
+<div class="code"><div class="bar"><span class="fn">uart.hpp</span><span class="acts"><button type="button" class="cp">복사</button></span></div><pre><code data-lang="cpp">#pragma once                       // or classic #ifndef include guards
+#include &lt;string&gt;
+
+class Uart {
+public:
+    explicit Uart(std::string dev, int baud = 115200);   // default arguments go on the declaration only
+    ~Uart();
+
+    int baud() const { return baud_; }                   // defined inside the class: implicitly inline
+    void send(const std::string&amp; text);
+
+private:
+    std::string dev_;
+    int baud_;
+};
+
+inline int default_baud() { return 115200; }             // a free function defined in a header needs `inline`
+</code></pre></div>
+<div class="code"><div class="bar"><span class="fn">uart.cpp</span><span class="acts"><button type="button" class="cp">복사</button></span></div><pre><code data-lang="cpp">#include "uart.hpp"
+
+#include &lt;cstdio&gt;
+#include &lt;utility&gt;
+
+Uart::Uart(std::string dev, int baud) : dev_(std::move(dev)), baud_(baud) {}
+Uart::~Uart() = default;
+
+void Uart::send(const std::string&amp; text) {
+    std::printf("[%s] %s\n", dev_.c_str(), text.c_str());   // stand-in for the real write()
+}
+</code></pre></div>
+  <p>C와 다른 점은 <code>inline</code>의 의미입니다. C++에는 <strong>단일 정의 규칙(ODR)</strong>이 있어서, 보통의 함수는 프로그램 전체에서 정의가 하나여야 합니다. 헤더에 일반 함수를 정의하고 두 소스 파일에서 include하면 링커가 "multiple definition" 오류를 냅니다. <code>inline</code>은 "인라인 확장해 달라"는 요청이 아니라 <strong>"이 정의가 여러 번역 단위에 똑같이 나타나도 된다"</strong>는 선언입니다. 클래스 본문 안에 정의한 멤버 함수와 템플릿(8장)은 자동으로 이 성질을 가집니다.</p>
+  <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
+    <p>C에서는 헤더에 <code>struct ring;</code>만 선언하고 정의를 소스에 숨겨(opaque pointer) 내부 배치를 완전히 감출 수 있었습니다. C++ 클래스는 <code>private</code> 멤버도 헤더에 보입니다. 컴파일러가 <code>sizeof</code>를 알아야 객체를 스택에 직접 둘 수 있기 때문입니다. 접근은 막히지만 멤버를 바꾸면 그 헤더를 include한 모든 파일이 다시 컴파일됩니다. 이것이 문제가 되는 라이브러리 경계에서는 내부를 별도 구조체로 빼고 포인터 하나만 두는 pimpl 관용구를 씁니다(6장의 <code>unique_ptr</code>로 구현합니다).</p>
+  </div>
 
   <h3>연산자 오버로딩으로 값 타입을 자연스럽게</h3>
   <p>수학적 값(벡터, 고정소수점, 복소수, 시간 간격)을 표현하는 타입은 연산자를 오버로딩하면 내장 타입처럼 읽힙니다. 출력 연산자 <code>&lt;&lt;</code>를 정의하면 <code>std::cout</code>으로 바로 출력됩니다. C++20의 <code>operator&lt;=&gt;</code>(우주선 연산자)를 <code>= default</code>로 두면 비교 연산자 여섯 개가 한 번에 생깁니다.</p>
@@ -527,8 +819,19 @@ int main() {
               &lt;&lt; ", pos == (2.5, -1): " &lt;&lt; (pos == Vec2{2.5, -1}) &lt;&lt; '\n';
 }
 </code></pre></div>
+  <div class="call warn"><span class="lab">멤버로 둘까, 비멤버로 둘까</span>
+    <ul>
+      <li>왼쪽 피연산자를 수정하는 연산자(<code>+=</code>, <code>-=</code>, <code>[]</code>, <code>=</code>)는 멤버 함수로 둡니다.</li>
+      <li>새 값을 만드는 대칭 연산자(<code>+</code>, <code>*</code>, <code>==</code>)는 비멤버로 두고 <code>+=</code>를 이용해 구현합니다. 그래야 <code>2.0 * v</code>처럼 왼쪽이 내 타입이 아닌 식도 쓸 수 있습니다.</li>
+      <li><code>&lt;&lt;</code>는 왼쪽 피연산자가 <code>std::ostream</code>이므로 비멤버여야 합니다.</li>
+      <li>의미가 누구에게나 분명할 때만 오버로딩하세요. <code>motor + 5</code>가 무슨 뜻인지 설명이 필요하다면 이름 있는 함수가 낫습니다.</li>
+    </ul>
+  </div>
   <div class="call key"><span class="lab">핵심 정리</span>
     <p>클래스 설계의 출발점은 "이 타입의 불변식은 무엇인가"입니다. 불변식이 있으면 데이터를 private으로 숨기고 생성자에서 세우세요. 읽기 전용 멤버 함수에는 <code>const</code>를 붙이세요. 그러면 <code>const</code> 참조로 넘겨받은 쪽에서도 쓸 수 있습니다.</p>
+  </div>
+  <div class="call key"><span class="lab">읽기만으로는 남지 않는다</span>
+    <p>1~3장의 내용을 직접 써 보는 과제가 <a href="../cpp-track/week01.html">C++ 트랙 1주차</a>에 있습니다. C 프로그램을 C++로 옮기고, 클래스를 백지에서 작성하고, 테스트로 확인합니다. 4장으로 넘어가기 전에 하는 것을 권합니다.</p>
   </div>
   <p>Part I이 끝났습니다. 다음 Part에서는 C++이 C와 가장 크게 달라지는 지점, <strong>소멸자가 자원을 책임지는 방식(RAII)</strong>을 다룹니다.</p>
 

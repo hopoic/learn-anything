@@ -2,7 +2,7 @@
 <section class="chapter col" id="ch1">
   <div class="eyebrow">Part I · C에서 C++로 — 1장</div>
   <h2>C 개발자를 위한 C++ 지도</h2>
-  <p class="goal">이 장을 마치면: C++이 C와 어떤 관계인지 설명할 수 있고, 첫 C++ 프로그램을 컴파일·실행할 수 있으며, C 코드를 C++로 옮길 때 깨지는 지점과 <code>extern "C"</code>가 필요한 이유를 말할 수 있습니다.</p>
+  <p class="goal">이 장을 마치면: C++이 C와 어떤 관계인지 설명할 수 있고, 첫 C++ 프로그램을 컴파일·실행할 수 있으며, <code>std::string</code>과 <code>std::vector</code>를 C의 버퍼와 길이 변수 대신 쓸 수 있고, C 코드를 C++로 옮길 때 깨지는 지점과 <code>extern "C"</code>가 필요한 이유를 말할 수 있습니다.</p>
 
   <h3>C++은 C 위에 쌓아 올린 언어다</h3>
   <p>C++은 Bjarne Stroustrup이 1979년 벨 연구소에서 "C with Classes"라는 이름으로 시작해 1983년에 지금 이름을 얻었습니다. 출발점은 단순했습니다. <strong>C의 효율과 하드웨어 접근성은 그대로 두고, 큰 프로그램을 짤 때 필요한 추상화 도구를 더한다.</strong> 그래서 C++의 거의 모든 기능은 "C로 손으로 하던 패턴"을 언어가 직접 지원하도록 만든 것입니다. 구조체와 그 구조체를 다루는 함수 묶음은 클래스가 되었고, <code>init</code>/<code>cleanup</code> 짝은 생성자/소멸자가 되었고, 함수 포인터 테이블은 가상 함수가 되었고, 매크로로 흉내 내던 제네릭 코드는 템플릿이 되었습니다.</p>
@@ -61,6 +61,66 @@ int main() {
 }
 </run>
 
+  <h3>string과 vector: 버퍼와 길이를 따로 들고 다니지 않는다</h3>
+  <p>위 두 예제에 이미 나온 <code>std::string</code>과 <code>std::vector</code>는 이 책의 모든 장에서 씁니다. 둘 다 <strong>힙에 잡은 버퍼의 주소, 현재 길이(size), 확보해 둔 용량(capacity)</strong>을 한 객체가 들고 있는 타입입니다. C에서 포인터, 길이 변수, 용량 변수를 따로 관리하고 <code>realloc</code>과 <code>free</code>를 직접 부르던 일을 객체가 대신합니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>C에서 하던 일</th><th>C++</th><th>달라지는 점</th></tr></thead>
+    <tbody>
+      <tr><td><code>char buf[64]; strncpy(...)</code></td><td><code>std::string s = "imu";</code></td><td>길이 제한과 잘림이 없다</td></tr>
+      <tr><td><code>strlen(s)</code></td><td><code>s.size()</code></td><td>저장된 길이를 읽으므로 O(1)</td></tr>
+      <tr><td><code>strcmp(a, b) == 0</code></td><td><code>a == b</code></td><td>주소가 아니라 내용을 비교</td></tr>
+      <tr><td><code>strcat(a, b)</code></td><td><code>a += b</code></td><td>버퍼가 모자라면 스스로 늘린다</td></tr>
+      <tr><td><code>malloc(n * sizeof(T))</code> + 길이 변수</td><td><code>std::vector&lt;T&gt; v(n);</code></td><td><code>v.size()</code>가 항상 따라다닌다</td></tr>
+      <tr><td><code>realloc</code> 후 포인터 갱신</td><td><code>v.push_back(x)</code></td><td>용량이 차면 더 큰 버퍼로 옮긴다</td></tr>
+      <tr><td><code>free(p)</code></td><td>(없음)</td><td>스코프를 벗어날 때 소멸자가 해제</td></tr>
+      <tr><td><code>arr[i]</code></td><td><code>v[i]</code> 또는 <code>v.at(i)</code></td><td><code>[]</code>는 검사 없음, <code>at</code>은 범위를 벗어나면 예외(10장)</td></tr>
+    </tbody>
+  </table></div>
+  <p>아래 예제는 벡터가 자라는 과정을 보여 줍니다. 용량이 바뀔 때마다 <strong>버퍼의 주소도 바뀐다</strong>는 점을 출력에서 확인하세요. 이 사실 하나가 C++에서 가장 흔한 버그의 원인입니다.</p>
+<run file="containers.cpp">
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+// True when the characters live inside the string object itself (no heap allocation).
+bool stored_inside_object(const std::string& s) {
+    auto begin = reinterpret_cast<std::uintptr_t>(&s);
+    auto chars = reinterpret_cast<std::uintptr_t>(s.data());
+    return chars >= begin && chars < begin + sizeof(s);
+}
+
+int main() {
+    std::vector<int> v;                              // empty: owns no buffer yet
+    std::size_t last_capacity = v.capacity();
+    for (int i = 0; i < 20; ++i) {
+        v.push_back(i * i);                          // grows by itself
+        if (v.capacity() != last_capacity) {         // capacity changed => the buffer was reallocated
+            std::printf("size %2zu  capacity %2zu  buffer at %p\n",
+                        v.size(), v.capacity(), static_cast<void*>(v.data()));
+            last_capacity = v.capacity();
+        }
+    }
+    v.reserve(1000);                                 // one allocation up front: no more moves until 1000
+    std::printf("after reserve: size %zu  capacity %zu\n", v.size(), v.capacity());
+
+    std::string shortName = "imu";
+    std::string longName = "front-left-wheel-encoder-with-a-long-name";
+    std::printf("sizeof(std::string) = %zu\n", sizeof(std::string));
+    std::printf("\"%s\" stored inside the object: %s\n", shortName.c_str(), stored_inside_object(shortName) ? "yes" : "no");
+    std::printf("\"%s\" stored inside the object: %s\n", longName.c_str(), stored_inside_object(longName) ? "yes" : "no");
+}   // v, shortName and longName free their buffers here
+</run>
+  <p>출력에서 두 가지를 읽을 수 있습니다. 첫째, 벡터는 용량이 찰 때마다 더 큰 버퍼를 잡고 원소를 옮깁니다(GCC는 두 배씩 늘립니다). 그래서 <code>push_back</code> 한 번의 평균 비용은 상수이지만, 가끔 한 번은 전체 복사가 일어납니다. 크기를 미리 안다면 <code>reserve</code>로 한 번에 잡으세요. 둘째, 짧은 문자열은 힙을 쓰지 않고 객체 안의 작은 버퍼에 들어갑니다. 이것을 <strong>SSO</strong>(small string optimization)라고 하며, 센서 이름이나 짧은 키 같은 문자열에 할당 비용이 들지 않는 이유입니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>재할당은 원소를 가리키던 포인터와 참조를 무효로 만듭니다.</strong> <code>int* p = &amp;v[0];</code>을 얻어 둔 뒤 <code>push_back</code>으로 용량이 바뀌면 <code>p</code>는 해제된 메모리를 가리킵니다. 포인터 대신 인덱스를 들고 있거나, 먼저 <code>reserve</code>하세요.</li>
+      <li><code>v[i]</code>는 C 배열처럼 범위를 검사하지 않습니다. 범위를 벗어난 접근은 정의되지 않은 동작입니다.</li>
+      <li><code>std::vector&lt;int&gt; v(8);</code>은 원소 8개(모두 0), <code>std::vector&lt;int&gt; v{8};</code>은 값이 8인 원소 1개입니다. 괄호와 중괄호가 다른 생성자를 고릅니다.</li>
+      <li><code>s.c_str()</code>이 돌려주는 포인터는 <code>s</code>가 살아 있고 수정되지 않는 동안만 유효합니다. C API에 넘기고 바로 쓰는 용도로만 쓰세요.</li>
+    </ul>
+  </div>
+
   <h3>컴파일 모델은 그대로다 — 이름만 바뀐다</h3>
   <p>C++도 C와 똑같이 <strong>전처리 → 컴파일 → 링크</strong>를 거칩니다. 헤더와 소스를 나누고, 헤더 가드를 쓰고, 오브젝트 파일을 링커가 묶습니다. Makefile이나 CMake 지식도 그대로 씁니다. 결정적으로 다른 점은 하나, <strong>이름 맹글링(name mangling)</strong>입니다.</p>
   <figure class="fig">
@@ -101,6 +161,12 @@ void sensor_close(int fd);
   <div class="call sys"><span class="lab">C 개발자의 눈으로</span>
     <p>C++의 설계 원칙은 <strong>제로 오버헤드</strong>입니다. Stroustrup의 표현을 빌리면 "쓰지 않는 것에는 비용을 내지 않고, 쓰는 것은 손으로 짜도 더 낫게 만들 수 없다"입니다. 가상 함수를 쓰지 않는 클래스는 C 구조체와 크기가 같고, 템플릿은 컴파일 타임에 펼쳐지며, <code>std::array</code>는 C 배열과 메모리 배치가 같습니다. 펌웨어나 커널 가까운 코드에서도 C++을 쓸 수 있는 이유입니다. 다만 예외, RTTI, 동적 할당처럼 비용이 있는 기능은 프로젝트마다 끄거나 제한합니다(<code>-fno-exceptions</code>, <code>-fno-rtti</code>).</p>
   </div>
+
+  <h3>경고와 sanitizer를 켜고 시작한다</h3>
+  <p>C++은 C보다 컴파일러가 잡아 주는 것이 많지만, 켜야 잡습니다. 아래 두 줄을 기본 빌드 명령으로 삼으세요. 첫 줄은 평소 빌드, 둘째 줄은 테스트를 돌릴 때 쓰는 빌드입니다.</p>
+  <div class="code"><div class="bar"><span class="fn">terminal</span></div><pre><code>g++ -std=c++20 -Wall -Wextra -Wpedantic -O1 -g main.cpp -o main
+g++ -std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined main.cpp -o main_san</code></pre></div>
+  <p><strong>AddressSanitizer</strong>는 범위를 벗어난 접근, 해제 후 사용, 이중 해제, 누수를 실행 중에 잡아 정확한 줄 번호와 함께 알려 줍니다. <strong>UBSan</strong>은 부호 있는 정수 오버플로, 잘못 정렬된 포인터 사용 같은 정의되지 않은 동작을 잡습니다. 실행 속도가 두 배쯤 느려지고 메모리를 더 쓰므로 제품 빌드에는 넣지 않고, 테스트와 개발 빌드에 씁니다. 위의 벡터 재할당 버그처럼 "돌아가는 것처럼 보이는" 오류를 가장 빨리 찾는 방법입니다. 이 책의 실행 예제는 일부러 오류를 보여 주는 것을 빼면 <code>-Wall -Wextra</code>에서 경고 없이 컴파일됩니다.</p>
 
   <h3>C++은 C의 상위 집합이 아니다</h3>
   <p>"C 코드는 C++ 컴파일러로도 컴파일된다"는 말은 대체로 맞지만 완전히 맞지는 않습니다. C++은 타입 검사가 더 엄격하고, 키워드가 더 많고, 몇몇 규칙이 다릅니다. 아래 벤치에서 직접 판정해 보세요. 확신이 없으면 아래 실행 예제에 코드를 붙여 넣고 컴파일러에게 물어보면 됩니다.</p>
