@@ -1,0 +1,253 @@
+<!-- ============ CH13 ============ -->
+<section class="chapter col" id="ch13">
+  <div class="eyebrow">Part IV · 인지·계획 + 실전 — 13장</div>
+  <h2>지도·경로 계획·경로 추종</h2>
+  <p class="goal">이 장을 마치면: 점유 격자 지도에서 세계 좌표와 칸 인덱스를 서로 변환하고 장애물을 로봇 반지름만큼 부풀리는 이유를 설명할 수 있으며, A*가 격자에서 최단 경로를 찾는 원리를 말할 수 있고, pure pursuit으로 경로 위의 한 점에서 로봇의 회전 속도를 계산할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>2장(좌표 변환), 8장(<var>v</var>, <var>ω</var>와 곡률). A*의 자세한 구현은 <a href="../data-structures-and-algorithms/#ch9">자료구조와 알고리즘 교본 9장</a>과 <a href="../data-structures-and-algorithms/#ch12">12장</a>에 있습니다.</p>
+
+  <h3>점유 격자 지도: 세계를 칸으로 나누고 칸마다 "막혔나"를 적는다</h3>
+  <p>이동 로봇이 가장 널리 쓰는 지도는 <strong>점유 격자</strong>(occupancy grid)입니다. 바닥을 일정한 크기의 정사각형 칸으로 나누고, 칸마다 장애물이 있을 확률(또는 비어 있음·막힘·모름의 세 상태)을 저장한 2차원 배열입니다. 라이다 스캔으로 만들기 쉽고, 경로 계획에 바로 쓸 수 있습니다.</p>
+  <p>지도를 정하는 숫자는 셋입니다. 칸 한 변의 길이인 <strong>해상도</strong>(보통 0.05 m), 배열의 (0, 0) 칸의 모서리가 세계 좌표에서 어디인지를 나타내는 <strong>원점</strong>, 그리고 배열의 가로·세로 칸 수. 세계 좌표와 칸 인덱스 사이의 변환은 2장의 좌표 변환에 "칸 크기로 나누기"가 붙은 것입니다.</p>
+  <div class="eq"><var>i</var> = ⌊ <span class="fr"><span><var>x</var> − <var>x</var><sub>0</sub></span><span>res</span></span> ⌋, &nbsp; <var>j</var> = ⌊ <span class="fr"><span><var>y</var> − <var>y</var><sub>0</sub></span><span>res</span></span> ⌋ &nbsp;&nbsp;⇔&nbsp;&nbsp; <var>x</var> = <var>x</var><sub>0</sub> + (<var>i</var> + 0.5) res, &nbsp; <var>y</var> = <var>y</var><sub>0</sub> + (<var>j</var> + 0.5) res <small>⌊ ⌋: 내림(floor) · 오른쪽은 칸의 <strong>중심</strong> 좌표. 0.5를 빼먹으면 반 칸씩 어긋난다</small></div>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 좌표에서 칸으로</span>
+    <p>해상도 0.05 m, 원점 (−10, −10)인 지도에서 세계 좌표 (1.23, −0.42)는 어느 칸인가요?</p>
+    <ol>
+      <li><var>i</var> = ⌊(1.23 + 10)/0.05⌋ = ⌊224.6⌋ = <strong>224</strong>.</li>
+      <li><var>j</var> = ⌊(−0.42 + 10)/0.05⌋ = ⌊191.6⌋ = <strong>191</strong>.</li>
+      <li>그 칸의 중심: (−10 + 224.5 × 0.05, −10 + 191.5 × 0.05) = (1.225, −0.425). 원래 점과 반 칸(0.025 m) 이내입니다.</li>
+      <li>배열에 저장할 때 ROS의 <code>OccupancyGrid</code>는 한 줄로 편 배열을 쓰며 인덱스는 <var>j</var> × 가로 칸 수 + <var>i</var>입니다. 행이 <var>y</var>, 열이 <var>x</var>라는 점에서 <var>i</var>와 <var>j</var>를 바꿔 쓰는 실수가 흔합니다.</li>
+    </ol>
+  </div>
+  <p>해상도는 타협입니다. 칸이 작으면 좁은 틈을 정확히 표현하지만 메모리와 계산이 제곱으로 늘어납니다(0.05 m에서 0.025 m로 줄이면 칸 수 4배). 지도가 방향까지 틀어져 있을 수 있으므로 원점은 일반적으로 위치만이 아니라 자세(4장)입니다.</p>
+
+  <h3>로봇을 점으로 만들고, 그 대신 장애물을 부풀린다</h3>
+  <p>로봇은 크기가 있습니다. 경로 위의 점마다 "로봇의 몸이 장애물과 겹치는가"를 검사하려면 계산이 많습니다. 여기서 쓰는 요령이 로봇공학 전체에 걸쳐 쓰이는 생각입니다. <strong>로봇을 점 하나로 줄이고, 그 대신 모든 장애물을 로봇의 반지름만큼 부풀립니다.</strong> 부풀린 지도에서 점이 지나갈 수 있는 곳은, 원래 지도에서 로봇의 중심이 있어도 몸이 부딪치지 않는 곳과 정확히 같습니다. 이렇게 "로봇의 자세로 표현한 공간"을 컨피규레이션 공간(C-space)이라고 합니다(1장).</p>
+  <p>실제 시스템(Nav2의 costmap)은 막힘/비었음의 두 값 대신 <strong>비용</strong>을 씁니다. 장애물 칸은 통과 불가, 로봇 반지름 안쪽은 충돌 확실이므로 역시 통과 불가, 그 바깥은 장애물에서 멀어질수록 비용이 서서히 줄어듭니다. 경로 계획이 "갈 수는 있지만 벽에 붙어 가는 길"보다 "조금 돌아도 통로 가운데로 가는 길"을 고르게 하려는 것입니다.</p>
+  <div class="call sys"><span class="lab">원이 아닌 로봇</span>
+    <p>부풀리기는 로봇이 원(또는 원에 가까운 모양)일 때 정확합니다. 길쭉한 로봇은 방향에 따라 차지하는 공간이 달라서 반지름 하나로 표현하면 너무 보수적이거나(긴 쪽 기준) 위험합니다(짧은 쪽 기준). 이 경우 로봇의 외곽선(footprint) 다각형을 경로 위의 자세마다 직접 검사하거나, 방향 <var>θ</var>까지 포함한 3차원 격자에서 계획합니다.</p>
+  </div>
+
+  <h3>A*: 지금까지 온 거리 + 남은 거리의 어림이 가장 작은 칸부터 넓힌다</h3>
+  <p>부풀린 격자에서 출발 칸에서 목표 칸까지 가는 가장 짧은 길을 찾습니다. 격자는 그래프입니다. 칸이 정점이고, 이웃한 빈 칸 사이가 간선입니다(상하좌우 4방향, 또는 대각선까지 8방향. 대각선 이동의 비용은 √2). 이 그래프의 최단 경로 알고리즘 가운데 표준이 <strong>A*</strong>입니다.</p>
+  <p>A*는 칸마다 두 숫자를 봅니다. 출발점에서 그 칸까지 실제로 온 비용 <var>g</var>, 그리고 그 칸에서 목표까지 남은 비용의 <strong>어림값</strong> <var>h</var>(휴리스틱). 둘의 합 <var>f</var> = <var>g</var> + <var>h</var>는 "이 칸을 지나는 경로의 예상 총길이"입니다. 매번 <var>f</var>가 가장 작은 칸을 꺼내 이웃으로 넓혀 갑니다.</p>
+  <ol class="steps">
+    <li>출발 칸을 우선순위 큐에 넣는다(<var>g</var> = 0).</li>
+    <li>큐에서 <var>f</var>가 가장 작은 칸을 꺼낸다. 목표 칸이면 끝.</li>
+    <li>그 칸의 이웃 중 막히지 않은 칸마다: 새 <var>g</var> = 현재 <var>g</var> + 이동 비용. 지금까지 알던 값보다 작으면 갱신하고 "어디서 왔는지"를 기록한 뒤 큐에 넣는다.</li>
+    <li>2번으로. 큐가 비면 경로가 없다.</li>
+    <li>목표에서 "어디서 왔는지"를 거꾸로 따라가면 경로다.</li>
+  </ol>
+  <p><var>h</var>가 실제 남은 거리보다 <strong>크지 않으면</strong>(낙관적이면) A*는 반드시 최단 경로를 찾습니다. 직선 거리는 어떤 길보다도 짧으므로 항상 안전한 선택입니다. <var>h</var> = 0이면 다익스트라 알고리즘과 같아져 사방으로 고르게 넓히고, <var>h</var>가 실제에 가까울수록 목표 쪽으로만 넓혀서 빨라집니다.</p>
+  <p>격자 A*가 주는 경로에는 두 가지 한계가 있습니다. 첫째, 8방향으로만 움직이므로 계단처럼 꺾입니다. 뒤에 매끄럽게 다듬는 단계가 따라붙습니다. 둘째, 로봇이 그 경로를 실제로 따라갈 수 있는지는 따지지 않습니다. 제자리 회전이 되는 차동 구동 로봇에는 문제가 없지만, 자동차형 로봇은 최소 회전 반지름(8장)이 있어 날카로운 꺾임을 따라가지 못합니다. 그런 로봇에는 곡률 제약을 넣은 계획기(Hybrid-A*, 상태 격자)를 씁니다. 로봇 팔처럼 차원이 높은 공간(6~7차원)에서는 격자를 만들 수 없어서 무작위로 점을 뿌려 가며 길을 찾는 표본 기반 계획기(RRT, PRM)를 씁니다.</p>
+
+  <h3>Pure pursuit: 경로 위 앞쪽의 한 점을 보고, 거기에 닿는 원호를 그린다</h3>
+  <p>경로가 정해지면 그것을 바퀴 명령 (<var>v</var>, <var>ω</var>)로 바꿔 따라가야 합니다. 가장 단순하고 널리 쓰이는 방법이 <strong>pure pursuit</strong>(순수 추종)입니다. 사람이 운전할 때처럼 합니다. 바로 발밑이 아니라 조금 앞을 보고 그쪽으로 핸들을 돌립니다.</p>
+  <ol class="steps">
+    <li>경로 위에서 로봇으로부터 거리 <var>L</var><sub>d</sub>(주시 거리, lookahead)만큼 앞에 있는 점을 고른다.</li>
+    <li>그 점을 <strong>로봇 프레임</strong>으로 옮긴다(2장의 <var>T</var><sub>wb</sub><sup>−1</sup>). 좌표를 (<var>x</var><sub>l</sub>, <var>y</var><sub>l</sub>)이라 하자. <var>y</var><sub>l</sub> &gt; 0이면 왼쪽에 있다.</li>
+    <li>지금 방향으로 출발해 그 점을 지나는 원호의 곡률을 구하고, 그 곡률로 돈다.</li>
+  </ol>
+  <figure class="fig">
+    <svg viewBox="0 0 560 270" role="img" aria-label="로봇에서 주시점까지 이어지는 원호와 그 반지름">
+      <path class="sv-ln" d="M120 220H420" marker-end="url(#arw)"/><text class="sv-m" x="426" y="224">x_b (로봇의 앞)</text>
+      <path class="sv-ln" d="M120 220V60" marker-end="url(#arw)"/><text class="sv-m" x="96" y="72">y_b</text>
+      <path class="sv-ln" d="M120 220L120 20" stroke-dasharray="2 5"/><circle cx="120" cy="20" r="4" style="fill:var(--muted)"/><text class="sv-m" x="130" y="24">원의 중심 (0, R)</text>
+      <path class="sv-ln" d="M120 20L293.2 120" stroke-dasharray="2 5"/><text class="sv-m" x="212" y="62">R</text>
+      <path class="sv-ac" d="M120 220A200 200 0 0 0 293.2 120" style="stroke-width:2.4"/>
+      <path class="sv-s" d="M120 220L293.2 120" stroke-dasharray="5 4"/><text class="sv-m" x="186" y="196" style="fill:var(--signal)">L_d</text>
+      <circle cx="293.2" cy="120" r="6" style="fill:var(--signal)"/><text class="sv-t" x="304" y="116" style="fill:var(--signal)">주시점 (x_l, y_l)</text>
+      <path class="sv-ln" d="M293.2 120V220" stroke-dasharray="3 4"/><text class="sv-m" x="300" y="176">y_l</text>
+      <rect x="100" y="206" width="40" height="28" rx="6" class="sv-r3" style="stroke:var(--ink);stroke-width:1.6"/>
+      <text class="sv-m" x="330" y="160">x_l² + (y_l − R)² = R²</text><text class="sv-m" x="330" y="180">→ x_l² + y_l² = 2 y_l R</text><text class="sv-m" x="330" y="200">→ R = L_d² / (2 y_l)</text>
+    </svg>
+    <figcaption>그림 13-1. 로봇 프레임에서 본 pure pursuit. 원은 로봇 위치에서 <var>x</var>축에 접하므로 중심이 <var>y</var>축 위에 있습니다.</figcaption>
+  </figure>
+  <p>유도는 그림의 세 줄이 전부입니다. 원이 로봇 위치 (0, 0)에서 진행 방향(<var>x</var>축)에 접하려면 중심이 (0, <var>R</var>)이어야 하고, 주시점이 그 원 위에 있어야 한다는 조건에서 <var>R</var>이 나옵니다. 곡률은 그 역수입니다.</p>
+  <div class="eq"><var>κ</var> = <span class="fr"><span>1</span><span><var>R</var></span></span> = <span class="fr"><span>2 <var>y</var><sub>l</sub></span><span><var>L</var><sub>d</sub>²</span></span>, &nbsp;&nbsp; <var>ω</var> = <var>v</var> <var>κ</var></div>
+  <div class="say"><b>읽는 법</b> 주시점이 옆으로 많이 벗어나 있을수록(<var>y</var><sub>l</sub>이 클수록) 세게 돈다. 멀리 볼수록(<var>L</var><sub>d</sub>가 클수록) 같은 옆 거리에 대해 완만하게 돈다. 부호는 <var>y</var><sub>l</sub>이 정한다. 왼쪽이면 +, 좌회전.</div>
+  <div class="work"><span class="lab">손으로 따라 풀기 2 · 주시점에서 바퀴 속도까지</span>
+    <p>주시점이 로봇 프레임에서 (0.8, 0.6)에 있고, 로봇은 0.5 m/s로 달립니다. 윤거는 0.3 m입니다.</p>
+    <ol>
+      <li>주시 거리: <var>L</var><sub>d</sub> = √(0.8² + 0.6²) = 1.0 m.</li>
+      <li>곡률: <var>κ</var> = 2 × 0.6 / 1.0² = <strong>1.2 /m</strong>. 회전 반지름 0.83 m.</li>
+      <li>회전 속도: <var>ω</var> = 0.5 × 1.2 = <strong>0.6 rad/s</strong> (좌회전).</li>
+      <li>바퀴 속도(8장): <var>v</var><sub>R</sub> = 0.5 + 0.6 × 0.15 = <strong>0.59 m/s</strong>, <var>v</var><sub>L</sub> = 0.5 − 0.09 = <strong>0.41 m/s</strong>.</li>
+    </ol>
+    <p>경로에서 바퀴까지 이어지는 사슬을 확인하세요. 경로(지도 프레임) → 주시점(로봇 프레임, 2장) → 곡률(이 장) → (<var>v</var>, <var>ω</var>) → 바퀴 속도(8장) → 모터 속도 제어(10장).</p>
+  </div>
+  <p>주시 거리 <var>L</var><sub>d</sub>가 이 제어기의 유일한 핵심 파라미터이고, 10장의 게인과 같은 줄다리기를 합니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>주시 거리</th><th>행동</th><th>10장의 말로</th></tr></thead>
+    <tbody>
+      <tr><td>짧다</td><td>경로에 바짝 붙으려 한다. 작은 어긋남에도 세게 돌아 좌우로 흔들린다(진동)</td><td>게인이 높다</td></tr>
+      <tr><td>길다</td><td>부드럽게 움직이지만 모퉁이를 안쪽으로 잘라 먹고, 경로로 돌아오는 데 오래 걸린다</td><td>게인이 낮다</td></tr>
+    </tbody>
+  </table></div>
+  <p>그래서 실제 구현은 주시 거리를 <strong>속도에 비례</strong>시킵니다(빠를수록 멀리 본다. 주시 "시간"을 일정하게 유지하는 셈). 여기에 곡률이 큰 구간과 장애물 근처에서 속도를 줄이고(11장의 <var>v</var> ≤ √(<var>a</var><sub>lat</sub>/<var>κ</var>)), 목표 근처에서 서서히 감속하는 규칙을 더한 것이 Nav2의 Regulated Pure Pursuit 컨트롤러입니다.</p>
+
+  <div class="bench" id="ppBench">
+    <header><b>실습 벤치 13-A · pure pursuit 경로 추종</b><span>PURE PURSUIT</span></header>
+    <div class="body">
+      <div class="row" style="margin-bottom:10px"><span class="seg" id="ppPath" role="group" aria-label="경로 모양"><button type="button" data-v="s" aria-pressed="true">S자 곡선</button><button type="button" data-v="corner" aria-pressed="false">직각 모퉁이</button><button type="button" data-v="line" aria-pressed="false">직선(옆에서 출발)</button></span></div>
+      <div class="ctls">
+        <div class="ctl"><label for="ppLd">주시 거리 L_d (m)</label><output id="oPpLd"></output><input type="range" id="ppLd" min="0.15" max="2.5" step="0.05" value="0.6"></div>
+        <div class="ctl"><label for="ppV">속도 v (m/s)</label><output id="oPpV"></output><input type="range" id="ppV" min="0.2" max="2" step="0.05" value="0.6"></div>
+        <div class="ctl"><label for="ppLag">구동부 응답 지연 (s)</label><output id="oPpLag"></output><input type="range" id="ppLag" min="0" max="0.6" step="0.02" value="0.2"></div>
+      </div>
+      <svg class="plot" id="ppSvg" viewBox="0 0 600 360" role="img" aria-label="목표 경로와 로봇이 실제로 지나간 궤적"></svg>
+      <div class="legend"><span><i style="background:var(--muted)"></i>목표 경로</span><span><i style="background:var(--accent)"></i>로봇이 지나간 길</span><span><i style="background:var(--signal)"></i>도중의 주시점과 원호</span></div>
+      <div class="readout"><div><small>경로에서 가장 많이 벗어난 거리</small><b id="ppMax">—</b></div><div><small>평균 벗어남 (RMS)</small><b id="ppRms">—</b></div><div><small>회전 속도의 최댓값</small><b id="ppW">—</b></div></div>
+      <div class="status g" id="ppNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>"직각 모퉁이"에서 주시 거리를 0.3에서 2.0까지 천천히 올려 보세요. 모퉁이를 점점 크게 잘라 먹습니다. 반대로 "직선(옆에서 출발)"에서 주시 거리를 0.3, 속도를 1.0으로 하면 경로를 넘나들며 흔들리고, 응답 지연을 0.4로 올리면 더 심해집니다. 실제 로봇은 명령한 <var>ω</var>를 즉시 내지 못하므로(관성, 속도 제어기의 응답) 이 지연이 있을 때 짧은 주시 거리가 위험합니다.</p>
+
+  <py file="planning.py" check>
+import heapq
+import numpy as np
+
+WORLD = """
+....................
+....................
+......####..........
+......####..........
+......####....##....
+..............##....
+..............##....
+....####......##....
+....####............
+....................
+"""
+
+def parse(text):
+    rows = [r for r in text.strip().splitlines()]
+    return np.array([[c == "#" for c in r] for r in rows[::-1]])     # row 0 = bottom (y up)
+
+def inflate(grid, cells):
+    """Grow every obstacle by `cells` (robot radius in cells), using a disc-shaped brush."""
+    out = grid.copy()
+    H, W = grid.shape
+    for j, i in zip(*np.nonzero(grid)):
+        for dj in range(-cells, cells + 1):
+            for di in range(-cells, cells + 1):
+                if di * di + dj * dj <= cells * cells and 0 <= j + dj < H and 0 <= i + di < W:
+                    out[j + dj, i + di] = True
+    return out
+
+def astar(blocked, start, goal):
+    """8-connected A* on a boolean grid. Cells are (i, j) = (column, row). Returns the path or None."""
+    H, W = blocked.shape
+    h = lambda c: np.hypot(c[0] - goal[0], c[1] - goal[1])           # straight-line distance: never overestimates
+    moves = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
+             (1, 1, 2**0.5), (1, -1, 2**0.5), (-1, 1, 2**0.5), (-1, -1, 2**0.5)]
+    g, parent, expanded = {start: 0.0}, {start: None}, 0
+    queue = [(h(start), start)]
+    while queue:
+        _, cur = heapq.heappop(queue)
+        expanded += 1
+        if cur == goal:
+            path = []
+            while cur is not None:
+                path.append(cur); cur = parent[cur]
+            return path[::-1], g[goal], expanded
+        for di, dj, cost in moves:
+            nxt = (cur[0] + di, cur[1] + dj)
+            if not (0 <= nxt[0] < W and 0 <= nxt[1] < H) or blocked[nxt[1], nxt[0]]:
+                continue
+            if di and dj and (blocked[cur[1], nxt[0]] or blocked[nxt[1], cur[0]]):
+                continue                                             # do not cut obstacle corners
+            new_g = g[cur] + cost
+            if new_g < g.get(nxt, np.inf):
+                g[nxt], parent[nxt] = new_g, cur
+                heapq.heappush(queue, (new_g + h(nxt), nxt))
+    return None, np.inf, expanded
+
+def pure_pursuit(pose, lookahead_point, v):
+    """Angular velocity that steers the robot along an arc through the lookahead point."""
+    x, y, th = pose
+    dx, dy = lookahead_point[0] - x, lookahead_point[1] - y
+    x_l = np.cos(th) * dx + np.sin(th) * dy                          # world -> robot frame (chapter 2)
+    y_l = -np.sin(th) * dx + np.cos(th) * dy
+    kappa = 2 * y_l / (x_l**2 + y_l**2)
+    return v * kappa, kappa
+
+grid = parse(WORLD)
+res = 0.5                                                             # metres per cell
+blocked = inflate(grid, cells=1)                                      # robot radius 0.5 m = 1 cell
+start, goal = (1, 1), (18, 8)
+path, cost, expanded = astar(blocked, start, goal)
+print("path: %d cells, length %.2f m, %d cells expanded (grid has %d)"
+      % (len(path), cost * res, expanded, grid.size))
+
+for j in range(grid.shape[0] - 1, -1, -1):                            # draw with y pointing up
+    print("".join("S" if (i, j) == start else "G" if (i, j) == goal else "*" if (i, j) in path
+                  else "#" if grid[j, i] else "o" if blocked[j, i] else "." for i in range(grid.shape[1])))
+
+omega, kappa = pure_pursuit((0.0, 0.0, 0.0), (0.8, 0.6), v=0.5)
+print("pure pursuit: kappa = %.2f 1/m, omega = %.2f rad/s" % (kappa, omega))
+  </py>
+  <p>출력된 지도에서 <code>#</code>는 원래 장애물, <code>o</code>는 부풀려서 막힌 칸, <code>*</code>는 찾은 경로입니다. 경로가 장애물에서 한 칸씩 떨어져 지나가는 것을 확인하세요. 펼친 칸 수가 전체 칸 수보다 적은 것이 휴리스틱의 효과입니다.</p>
+
+  <h3>전역 경로와 지역 제어: 두 층으로 나눈다</h3>
+  <p>실제 내비게이션은 두 층으로 일합니다. <strong>전역 계획기</strong>는 전체 지도에서 목표까지의 경로를 가끔(초 단위로) 찾습니다. <strong>지역 제어기</strong>는 로봇 주변의 최신 센서 정보(지도에 없던 사람, 상자)를 보면서 그 경로를 따라가는 속도 명령을 빠르게(20 Hz 안팎) 냅니다. 1장의 고리 표에서 바깥의 두 겹입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Nav2 구성요소</th><th>하는 일</th><th>이 책에서</th></tr></thead>
+    <tbody>
+      <tr><td>전역·지역 costmap</td><td>지도 + 센서 장애물 + 부풀리기를 겹쳐 비용 격자를 만든다</td><td>이 장 1, 2절</td></tr>
+      <tr><td>planner server (NavFn, Smac)</td><td>전역 costmap에서 경로를 찾는다</td><td>A*</td></tr>
+      <tr><td>controller server (RPP, DWB, MPPI)</td><td>경로를 따라가는 (<var>v</var>, <var>ω</var>)를 낸다</td><td>pure pursuit</td></tr>
+      <tr><td>behavior tree navigator</td><td>계획 → 추종 → 막히면 복구 행동(후진, 제자리 회전, 재계획)의 순서를 관리</td><td>—</td></tr>
+      <tr><td><code>diff_drive_controller</code></td><td>(<var>v</var>, <var>ω</var>) → 바퀴 속도, 엔코더 → 오도메트리</td><td>8장</td></tr>
+    </tbody>
+  </table></div>
+  <p>pure pursuit은 경로를 따라갈 뿐 스스로 장애물을 피하지는 않습니다(앞이 막히면 멈추는 정도). DWB나 MPPI 같은 제어기는 가능한 속도 명령 여러 개를 짧은 시간 앞까지 시뮬레이션해 보고(8장의 유니사이클 모델로) 경로에 가깝고 장애물에서 먼 것을 고릅니다. "모델로 미래를 예측해 보고 고른다"는 점에서 모델 예측 제어의 한 형태입니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>부풀림 반지름을 로봇 반지름보다 작게 둔다.</strong> 계획된 경로를 그대로 따라가도 모서리를 긁습니다. 추종 오차와 위치 추정 오차만큼의 여유도 더해야 합니다.</li>
+      <li><strong>주시점을 지도 프레임 그대로 식에 넣는다.</strong> 곡률 식의 <var>y</var><sub>l</sub>은 로봇 프레임 좌표입니다. 변환을 빼먹으면 로봇이 특정 방향을 볼 때만 맞게 동작합니다.</li>
+      <li><strong>경로의 끝에서 주시점이 사라진다.</strong> 목표가 주시 거리 안으로 들어오면 주시점을 목표 자체로 두고, 곡률 식의 <var>L</var><sub>d</sub>에는 실제 거리를 씁니다. 그러지 않으면 목표 근처에서 빙빙 돕니다.</li>
+      <li><strong>지도의 "모름" 칸을 빈 칸으로 취급한다.</strong> 센서가 본 적 없는 곳을 가로지르는 경로가 나옵니다. 모름을 통과 가능으로 둘지는 의도적으로 정해야 하는 정책입니다.</li>
+      <li><strong>휴리스틱을 실제보다 크게 준다.</strong> 탐색은 빨라지지만 최단 경로가 보장되지 않습니다. 알고 쓰는 것은 괜찮습니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 13-1</b><span>해상도 0.05 m, 원점 (−5, −5), 가로 200칸인 지도에서 세계 좌표 (0.37, −1.21)의 칸 인덱스 (<var>i</var>, <var>j</var>)와 한 줄 배열 인덱스는?</span></summary>
+      <div class="sol"><p><var>i</var> = ⌊5.37/0.05⌋ = ⌊107.4⌋ = <span class="ans">107</span>, <var>j</var> = ⌊3.79/0.05⌋ = ⌊75.8⌋ = <span class="ans">75</span>. 배열 인덱스 = 75 × 200 + 107 = <span class="ans">15107</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 13-2</b><span>반지름 0.25 m인 로봇에 여유 0.05 m를 두어 부풀립니다. 해상도 0.05 m에서 몇 칸인가요? 이 로봇은 폭 0.5 m인 통로를 지날 수 있나요? 0.7 m 통로는?</span></summary>
+      <div class="sol"><p>(0.25 + 0.05)/0.05 = <span class="ans">6칸</span>. 양쪽 벽에서 각각 0.3 m씩 부풀므로 통로 폭이 0.6 m보다 커야 가운데에 빈 칸이 남습니다. 0.5 m 통로는 <span class="ans">지날 수 없고</span>(몸은 딱 들어가지만 여유가 없음), 0.7 m 통로는 가운데 0.1 m(2칸)가 남아 <span class="ans">지날 수 있습니다</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 13-3</b><span>로봇 프레임에서 주시점이 (1.0, −0.2)에 있고 속도가 0.6 m/s입니다. 곡률과 회전 속도, 도는 방향은?</span></summary>
+      <div class="sol"><p><var>L</var><sub>d</sub>² = 1.0 + 0.04 = 1.04. <var>κ</var> = 2 × (−0.2)/1.04 = <span class="ans">−0.385 /m</span>. <var>ω</var> = 0.6 × (−0.385) = <span class="ans">−0.23 rad/s</span>. 음수이므로 <span class="ans">우회전</span>. 주시점이 오른쪽(<var>y</var><sub>l</sub> &lt; 0)에 있으니 당연합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 13-4</b><span>격자에서 칸 (0, 0)에서 (3, 4)까지의 휴리스틱을 직선 거리로 구하세요. 8방향 이동(대각선 비용 √2)일 때 장애물이 없다면 실제 최단 비용은? 직선 거리 휴리스틱은 안전한가요?</span></summary>
+      <div class="sol"><p>직선 거리 = √(9 + 16) = <span class="ans">5</span>.</p><p>실제 최단: 대각선 3번 + 직선 1번 = 3 × 1.414 + 1 = <span class="ans">5.24</span>. 휴리스틱(5) ≤ 실제(5.24)이므로 <span class="ans">안전</span>(최단 경로 보장)합니다. 8방향 격자에 딱 맞춘 더 정확한 휴리스틱이 바로 이 "대각선 먼저" 거리(옥타일 거리)입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 13-5</b><span>곡률 1.2 /m인 구간을 옆 방향 가속도 0.5 m/s² 이하로 지나려면 속도는? 로봇의 최대 회전 속도가 1.0 rad/s라면 이 곡률에서의 속도 한계는?</span></summary>
+      <div class="sol"><p>가속도 조건: <var>v</var>²<var>κ</var> ≤ 0.5 → <var>v</var> ≤ √(0.5/1.2) = <span class="ans">0.65 m/s</span>. 회전 속도 조건: <var>v</var><var>κ</var> ≤ 1.0 → <var>v</var> ≤ 1.0/1.2 = 0.83 m/s. 더 엄격한 쪽인 0.65 m/s가 한계입니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>점유 격자: 해상도와 원점으로 세계 ↔ 칸 변환. 칸의 중심은 +0.5.</li>
+      <li>로봇을 점으로 줄이고 장애물을 로봇 반지름 + 여유만큼 부풀린다.</li>
+      <li>A*: <var>f</var> = <var>g</var> + <var>h</var>가 작은 칸부터. <var>h</var>가 실제 남은 거리 이하이면 최단 경로 보장.</li>
+      <li>pure pursuit: 주시점을 로봇 프레임으로 옮겨 <var>κ</var> = 2<var>y</var><sub>l</sub>/<var>L</var><sub>d</sub>², <var>ω</var> = <var>v</var><var>κ</var>. 주시 거리가 게인 역할.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>장애물을 부풀리면 왜 로봇을 점으로 취급해도 되는가?</li>
+      <li>pure pursuit의 곡률 식을 그림에서 다시 유도할 수 있는가?</li>
+      <li>주시 거리가 너무 짧을 때와 너무 길 때 각각 어떤 일이 생기는가?</li>
+      <li>전역 계획기와 지역 제어기를 나누는 이유는?</li>
+    </ul>
+  </div>
+  <p>이제 모든 조각이 모였습니다. 좌표 변환, 오도메트리, 제어, 추정, 계획, 추종. 마지막 장에서는 이 조각들을 하나의 고리로 이어서, 지도 위의 목표를 주면 스스로 찾아가는 작은 내비게이션 스택을 완성합니다.</p>
+
+  <div class="quiz" data-quiz="ch13"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch13" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

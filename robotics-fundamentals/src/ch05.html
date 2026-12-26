@@ -1,0 +1,187 @@
+<!-- ============ CH5 ============ -->
+<section class="chapter col" id="ch5">
+  <div class="eyebrow">Part II · 움직임의 기하: 기구학 — 5장</div>
+  <h2>순기구학</h2>
+  <p class="goal">이 장을 마치면: 조인트 각도가 주어진 로봇 팔의 끝점 자세를 "고정 변환 × 조인트 변환"의 곱으로 계산할 수 있고, 2링크 평면 팔의 순기구학 식을 유도해 손으로 값을 낼 수 있으며, URDF의 <code>origin</code>과 <code>axis</code>가 그 곱의 어느 부분인지 읽을 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>2장(SE(2) 합성)과 4장(4×4 변환). 이 장은 그 둘의 응용입니다.</p>
+
+  <h3>순기구학은 변환을 조인트 순서대로 곱하는 일이다</h3>
+  <p><strong>기구학</strong>(kinematics)은 힘을 생각하지 않고 움직임의 기하만 다루는 분야입니다. 그중 <strong>순기구학</strong>(forward kinematics, FK)은 가장 기본이 되는 질문에 답합니다. "조인트 값이 이럴 때 손끝은 어디에 어떤 방향으로 있는가?"</p>
+  <p>답은 4장에서 이미 배웠습니다. 로봇 팔은 프레임의 사슬입니다. 링크마다 프레임을 하나 붙이면, 이웃한 두 프레임 사이의 변환은 두 조각의 곱입니다.</p>
+  <div class="eq"><var>T</var><sub>부모,자식</sub>(<var>q</var>) = <var>T</var><sub>고정</sub> · <var>T</var><sub>조인트</sub>(<var>q</var>) <small><var>T</var><sub>고정</sub>: 부모 링크의 모양(다음 조인트가 어디에 어느 방향으로 달렸나). 설계로 정해진 상수<br><var>T</var><sub>조인트</sub>(<var>q</var>): 조인트 축 둘레 회전(또는 축 방향 이동). 조인트 값 <var>q</var>의 함수</small></div>
+  <p>베이스에서 끝까지 이 변환들을 차례로 곱한 것이 순기구학입니다.</p>
+  <div class="eq"><var>T</var><sub>base,tool</sub>(<var>q</var><sub>1</sub>, …, <var>q</var><sub><var>n</var></sub>) = <var>T</var><sub>01</sub>(<var>q</var><sub>1</sub>) <var>T</var><sub>12</sub>(<var>q</var><sub>2</sub>) ⋯ <var>T</var><sub><var>n</var>−1,<var>n</var></sub>(<var>q</var><sub><var>n</var></sub>) <var>T</var><sub><var>n</var>,tool</sub></div>
+  <p>순기구학은 항상 풀립니다. 조인트 값을 넣으면 답이 정확히 하나 나오고, 곱셈과 sin·cos만 있으면 됩니다. 로봇공학에서 드물게 "쉬운" 문제이고, 나머지 어려운 문제들(역기구학, 자코비안, 동역학)이 모두 이 위에 서 있습니다.</p>
+
+  <h3>2링크 평면 팔로 끝까지 유도해 본다</h3>
+  <p>길이 <var>l</var><sub>1</sub>, <var>l</var><sub>2</sub>인 링크 두 개가 회전 조인트 두 개로 이어진 평면 팔입니다. <var>θ</var><sub>1</sub>은 베이스 <var>x</var>축에서 첫 링크까지의 각, <var>θ</var><sub>2</sub>는 <strong>첫 링크의 연장선에서</strong> 둘째 링크까지의 각입니다. 조인트 각은 항상 "앞 링크 기준의 상대 각"이라는 점이 중요합니다. 모터 엔코더가 재는 것이 그 값이기 때문입니다.</p>
+  <figure class="fig">
+    <svg viewBox="0 0 560 290" role="img" aria-label="2링크 평면 팔의 조인트 각과 끝점">
+      <path class="sv-ln" d="M120 240H500" marker-end="url(#arw)"/><path class="sv-ln" d="M120 240V20" marker-end="url(#arw)"/>
+      <text class="sv-m" x="506" y="244">x</text><text class="sv-m" x="112" y="14">y</text>
+      <path d="M120 240L242.9 154" style="stroke:var(--ink);stroke-width:7;stroke-linecap:round"/>
+      <path d="M242.9 154L253.4 34.5" style="stroke:var(--accent);stroke-width:7;stroke-linecap:round"/>
+      <path class="sv-ln" d="M242.9 154L324.8 96.6" stroke-dasharray="4 4"/>
+      <circle cx="120" cy="240" r="8" class="sv-r0" style="stroke:var(--ink);stroke-width:2"/><circle cx="242.9" cy="154" r="8" class="sv-r0" style="stroke:var(--ink);stroke-width:2"/>
+      <circle cx="253.4" cy="34.5" r="6" style="fill:var(--signal)"/>
+      <path class="sv-ac" d="M180 240A60 60 0 0 0 169.1 205.6"/><text class="sv-m" x="186" y="224">θ₁</text>
+      <path class="sv-ac" d="M283.9 125.3A50 50 0 0 0 247.3 104.2"/><text class="sv-m" x="276" y="104">θ₂</text>
+      <text class="sv-t" x="158" y="188">l₁</text><text class="sv-t" x="262" y="92">l₂</text>
+      <text class="sv-t" x="266" y="32" style="fill:var(--signal)">끝점 (x, y)</text>
+      <path class="sv-s" d="M253.4 34.5V240" stroke-dasharray="3 4" style="stroke-width:1"/><path class="sv-s" d="M253.4 34.5H120" stroke-dasharray="3 4" style="stroke-width:1"/>
+      <text class="sv-m" x="330" y="150">첫 링크 방향: θ₁</text><text class="sv-m" x="330" y="168">둘째 링크 방향: θ₁ + θ₂</text>
+      <text class="sv-m" x="330" y="196">x = l₁cos θ₁ + l₂cos(θ₁+θ₂)</text><text class="sv-m" x="330" y="214">y = l₁sin θ₁ + l₂sin(θ₁+θ₂)</text>
+    </svg>
+    <figcaption>그림 5-1. 2링크 평면 팔. 둘째 링크의 절대 방향은 두 조인트 각의 합입니다.</figcaption>
+  </figure>
+  <p>변환의 곱으로 쓰면 "돌고(<var>θ</var><sub>1</sub>), 링크 길이만큼 가고(<var>l</var><sub>1</sub>), 돌고(<var>θ</var><sub>2</sub>), 가고(<var>l</var><sub>2</sub>)"입니다. 2장의 SE(2) 표기로:</p>
+  <div class="eq"><var>T</var><sub>0,tip</sub> = Rot(<var>θ</var><sub>1</sub>) · Trans(<var>l</var><sub>1</sub>, 0) · Rot(<var>θ</var><sub>2</sub>) · Trans(<var>l</var><sub>2</sub>, 0)</div>
+  <p>2장의 합성 식을 왼쪽부터 차례로 적용해 봅니다. 자세를 (<var>x</var>, <var>y</var>, 방향)으로 적으면:</p>
+  <ol class="steps">
+    <li>Rot(<var>θ</var><sub>1</sub>) 뒤: (0, 0, <var>θ</var><sub>1</sub>).</li>
+    <li>Trans(<var>l</var><sub>1</sub>, 0) 뒤: 지금 방향 <var>θ</var><sub>1</sub>으로 <var>l</var><sub>1</sub> 전진 → (<var>l</var><sub>1</sub> cos <var>θ</var><sub>1</sub>, <var>l</var><sub>1</sub> sin <var>θ</var><sub>1</sub>, <var>θ</var><sub>1</sub>). 팔꿈치 위치입니다.</li>
+    <li>Rot(<var>θ</var><sub>2</sub>) 뒤: 위치 그대로, 방향이 <var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>.</li>
+    <li>Trans(<var>l</var><sub>2</sub>, 0) 뒤: 방향 <var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>로 <var>l</var><sub>2</sub> 전진.</li>
+  </ol>
+  <div class="eq"><var>x</var> = <var>l</var><sub>1</sub> cos <var>θ</var><sub>1</sub> + <var>l</var><sub>2</sub> cos(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>) <br> <var>y</var> = <var>l</var><sub>1</sub> sin <var>θ</var><sub>1</sub> + <var>l</var><sub>2</sub> sin(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>) <br> <var>φ</var> = <var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub> <small>끝점의 위치 (<var>x</var>, <var>y</var>)와 방향 <var>φ</var>. 로봇공학 책에서는 cos(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>)를 c<sub>12</sub>, sin <var>θ</var><sub>1</sub>을 s<sub>1</sub>처럼 줄여 쓴다</small></div>
+  <div class="say"><b>읽는 법</b> 끝점 = 첫 링크 화살표 + 둘째 링크 화살표. 각 화살표의 길이는 링크 길이, 방향은 그 링크의 <b>절대</b> 방향(앞선 조인트 각을 모두 더한 것).</div>
+  <p>링크가 셋이면 화살표가 하나 더 붙을 뿐입니다. <var>x</var> = <var>l</var><sub>1</sub>c<sub>1</sub> + <var>l</var><sub>2</sub>c<sub>12</sub> + <var>l</var><sub>3</sub>c<sub>123</sub>. 평면 팔의 순기구학은 "절대 방향을 누적하며 화살표를 더한다"로 암산이 됩니다.</p>
+
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 숫자 넣기</span>
+    <p><var>l</var><sub>1</sub> = 1.0 m, <var>l</var><sub>2</sub> = 0.8 m, <var>θ</var><sub>1</sub> = 30°, <var>θ</var><sub>2</sub> = 60°일 때 끝점은?</p>
+    <ol>
+      <li>링크의 절대 방향: 첫째 30°, 둘째 30° + 60° = 90°.</li>
+      <li>첫 화살표: (1.0 cos 30°, 1.0 sin 30°) = (0.866, 0.5).</li>
+      <li>둘째 화살표: (0.8 cos 90°, 0.8 sin 90°) = (0, 0.8). 똑바로 위를 향합니다.</li>
+      <li>더하면 끝점 <strong>(0.866, 1.3)</strong>, 방향 <var>φ</var> = 90°.</li>
+    </ol>
+  </div>
+
+  <div class="bench" id="fkBench">
+    <header><b>실습 벤치 5-A · 2링크 팔 순기구학</b><span>FK</span></header>
+    <div class="body">
+      <div class="ctls">
+        <div class="ctl"><label for="fkT1">θ₁ (°)</label><output id="oFkT1"></output><input type="range" id="fkT1" min="-180" max="180" step="1" value="30"></div>
+        <div class="ctl"><label for="fkT2">θ₂ (°)</label><output id="oFkT2"></output><input type="range" id="fkT2" min="-170" max="170" step="1" value="60"></div>
+        <div class="ctl"><label for="fkL1">l₁ (m)</label><output id="oFkL1"></output><input type="range" id="fkL1" min="0.4" max="1.2" step="0.05" value="1"></div>
+        <div class="ctl"><label for="fkL2">l₂ (m)</label><output id="oFkL2"></output><input type="range" id="fkL2" min="0.2" max="1.2" step="0.05" value="0.8"></div>
+      </div>
+      <svg class="plot" id="fkSvg" viewBox="0 0 600 400" role="img" aria-label="2링크 팔과 끝점, 도달 가능한 작업 공간"></svg>
+      <div class="legend"><span><i style="background:var(--ink)"></i>링크 1</span><span><i style="background:var(--accent)"></i>링크 2</span><span><i style="background:var(--signal)"></i>끝점 프레임</span><span><i style="background:color-mix(in srgb,var(--accent) 25%,transparent)"></i>작업 공간</span></div>
+      <div class="readout"><div><small>끝점 x = l₁c₁ + l₂c₁₂</small><b id="fkX">—</b></div><div><small>끝점 y = l₁s₁ + l₂s₁₂</small><b id="fkY">—</b></div><div><small>끝점 방향 φ = θ₁ + θ₂</small><b id="fkPhi">—</b></div><div><small>베이스에서 끝점까지 거리</small><b id="fkReach">—</b></div></div>
+      <div class="status g" id="fkNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>벤치에서 세 가지를 확인하세요. 첫째, <var>θ</var><sub>1</sub>만 움직이면 팔 전체가 모양을 유지한 채 베이스 둘레로 돕니다. 끝점까지의 거리는 변하지 않습니다. 둘째, <var>θ</var><sub>2</sub>만 움직이면 끝점이 팔꿈치 둘레로 돌고, 베이스에서의 거리가 바뀝니다. 거리를 정하는 것은 <var>θ</var><sub>2</sub>뿐입니다(6장에서 이 사실로 역기구학을 풉니다). 셋째, 색칠된 고리 모양이 끝점이 닿을 수 있는 영역 전체, 즉 <strong>작업 공간</strong>(workspace)입니다. 바깥 반지름은 <var>l</var><sub>1</sub> + <var>l</var><sub>2</sub>(팔을 쭉 폈을 때), 안쪽 반지름은 |<var>l</var><sub>1</sub> − <var>l</var><sub>2</sub>|(완전히 접었을 때)입니다. 두 링크 길이가 같아야 안쪽 구멍이 사라집니다.</p>
+
+  <h3>3차원 팔도 같은 곱이고, URDF는 그 곱을 적은 파일이다</h3>
+  <p>3차원에서는 3×3 대신 4장의 4×4를 쓸 뿐 구조는 같습니다. 수직축으로 도는 베이스(yaw), 어깨(pitch), 팔꿈치(pitch)로 된 3자유도 팔을 변환의 곱으로 쓰면:</p>
+  <div class="eq" style="font-size:16.5px"><var>T</var><sub>base,tip</sub> = <var>R</var><sub>z</sub>(<var>q</var><sub>1</sub>) · Trans(0, 0, <var>h</var>) · <var>R</var><sub>y</sub>(<var>q</var><sub>2</sub>) · Trans(<var>l</var><sub>1</sub>, 0, 0) · <var>R</var><sub>y</sub>(<var>q</var><sub>3</sub>) · Trans(<var>l</var><sub>2</sub>, 0, 0)</div>
+  <p>ROS에서 로봇을 기술하는 URDF 파일은 이 곱을 그대로 적어 놓은 것입니다. <code>&lt;joint&gt;</code> 하나가 "고정 변환 × 조인트 변환" 한 쌍입니다.</p>
+  <xml file="arm.urdf (일부)">
+<joint name="shoulder" type="revolute">
+  <parent link="turret"/>
+  <child link="upper_arm"/>
+  <origin xyz="0 0 0.3" rpy="0 0 0"/>   <!-- fixed part: Trans(0, 0, h), then Rz*Ry*Rx from rpy -->
+  <axis xyz="0 1 0"/>                    <!-- joint part: rotation about the child frame's y axis -->
+  <limit lower="-1.57" upper="1.57" effort="20" velocity="2.0"/>
+</joint>
+  </xml>
+  <div class="tbl"><table>
+    <thead><tr><th>URDF 요소</th><th>곱의 어느 부분</th><th>뜻</th></tr></thead>
+    <tbody>
+      <tr><td><code>origin xyz</code></td><td><var>T</var><sub>고정</sub>의 이동</td><td>부모 링크 프레임에서 본 조인트 위치</td></tr>
+      <tr><td><code>origin rpy</code></td><td><var>T</var><sub>고정</sub>의 회전</td><td>3장의 약속 그대로 <var>R</var><sub>z</sub>(yaw)<var>R</var><sub>y</sub>(pitch)<var>R</var><sub>x</sub>(roll), 단위 rad</td></tr>
+      <tr><td><code>axis xyz</code></td><td><var>T</var><sub>조인트</sub>(<var>q</var>)의 회전축</td><td>자식 프레임에서 본 축 방향. <var>q</var> = 0이면 항등 변환</td></tr>
+      <tr><td><code>limit</code></td><td>곱과 무관</td><td>조인트 값·속도·토크의 허용 범위</td></tr>
+    </tbody>
+  </table></div>
+  <p><code>robot_state_publisher</code> 노드는 URDF와 조인트 각도(<code>/joint_states</code>)를 받아 이 곱을 계산해 tf로 내보냅니다. 4장의 프레임 트리에서 "조인트 각도"라고 적혀 있던 화살표들이 바로 이것입니다. 순기구학은 여러분이 이미 매일 쓰고 있던 것입니다.</p>
+  <div class="call sys"><span class="lab">교과서의 DH 파라미터와의 관계</span>
+    <p>로봇공학 교과서와 로봇 팔 매뉴얼에는 <strong>DH(Denavit–Hartenberg) 파라미터</strong>라는 표가 자주 나옵니다. 프레임을 붙이는 위치를 엄격한 규칙으로 정해서, 이웃 프레임 사이의 변환을 숫자 4개(링크 길이 <var>a</var>, 링크 비틀림 <var>α</var>, 오프셋 <var>d</var>, 조인트 각 <var>θ</var>)만으로 적는 약속입니다. 하는 일은 위와 완전히 같고(변환의 곱), 숫자를 6개에서 4개로 줄인 대신 프레임을 마음대로 붙일 수 없습니다. 게다가 표준형과 수정형 두 가지가 있어 서로 섞으면 틀립니다. DH 표를 만나면 "프레임 사이 변환을 압축해 적은 것"으로 읽고, 직접 설계할 때는 URDF처럼 변환을 그대로 적는 방식을 쓰면 됩니다.</p>
+  </div>
+
+  <py file="fk.py" check>
+import numpy as np
+
+def fk_2r(l1, l2, t1, t2):
+    """Closed form: tip position and orientation of a planar 2R arm."""
+    return np.array([l1 * np.cos(t1) + l2 * np.cos(t1 + t2),
+                     l1 * np.sin(t1) + l2 * np.sin(t1 + t2),
+                     t1 + t2])
+
+def fk_planar(lengths, thetas):
+    """Any number of links: accumulate absolute link directions and add the arrows."""
+    absolute = np.cumsum(thetas)
+    return np.array([np.sum(lengths * np.cos(absolute)),
+                     np.sum(lengths * np.sin(absolute)),
+                     absolute[-1]])
+
+d = np.radians
+x, y, phi = fk_2r(1.0, 0.8, d(30), d(60))
+print("2R tip: (%.3f, %.3f), phi = %.0f deg" % (x, y, np.degrees(phi)))
+
+x, y, phi = fk_planar(np.array([1.0, 1.0, 0.5]), d(np.array([0.0, 90.0, -90.0])))
+print("3R tip: (%.3f, %.3f), phi = %.0f deg" % (x, y, np.degrees(phi)))
+
+# The same thing as a product of 4x4 transforms, for a 3D arm: yaw base, pitch shoulder, pitch elbow
+def Rz(a): c, s = np.cos(a), np.sin(a); return np.array([[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1.0]])
+def Ry(a): c, s = np.cos(a), np.sin(a); return np.array([[c, 0, s, 0], [0, 1, 0, 0], [-s, 0, c, 0], [0, 0, 0, 1.0]])
+def trans(x, y, z): T = np.eye(4); T[:3, 3] = [x, y, z]; return T
+
+def fk_3d(q, h=0.3, l1=0.4, l2=0.3):
+    return Rz(q[0]) @ trans(0, 0, h) @ Ry(q[1]) @ trans(l1, 0, 0) @ Ry(q[2]) @ trans(l2, 0, 0)
+
+print("3D arm, all zeros     :", np.round(fk_3d([0, 0, 0])[:3, 3], 3))
+print("3D arm, q=(90,-90,90) :", np.round(fk_3d(d([90, -90, 90]))[:3, 3], 3) + 0.0)
+
+# Cross-check the closed form against the generic chain product (planar arm = 3D arm with z rotations)
+T = Rz(d(30)) @ trans(1.0, 0, 0) @ Rz(d(60)) @ trans(0.8, 0, 0)
+assert np.allclose(T[:2, 3], fk_2r(1.0, 0.8, d(30), d(60))[:2])
+  </py>
+  <p>3D 팔의 두 번째 결과를 손으로 따라가 보세요. 어깨를 −90°(pitch가 음수이면 위로, 3장 연습 3-1)로 들면 위팔이 수직으로 서서 팔꿈치 높이가 0.3 + 0.4 = 0.7 m가 됩니다. 팔꿈치를 +90° 꺾으면 아래팔이 다시 수평 앞쪽으로 0.3 m. 마지막으로 베이스 yaw 90°가 "앞"을 +<var>y</var>로 돌려 (0, 0.3, 0.7)입니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>상대 각과 절대 각을 섞는다.</strong> 식의 cos 안에 들어가는 것은 절대 방향(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>)이고, 모터가 주는 값은 상대 각(<var>θ</var><sub>2</sub>)입니다.</li>
+      <li><strong>영점(zero) 자세를 확인하지 않는다.</strong> 모든 조인트가 0일 때 팔이 어떤 모양인지는 제조사와 URDF 작성자가 정한 약속입니다. 쭉 편 자세일 수도, 접힌 자세일 수도 있습니다. 엔코더 영점과 모델 영점이 어긋나면 순기구학 전체가 틀어집니다.</li>
+      <li><strong>회전 방향 부호.</strong> 모터를 반대로 달거나 축 방향을 (0, −1, 0)으로 적으면 부호가 뒤집힙니다. 조인트를 하나씩 +로 조금 움직여 보고 모델과 같은 방향으로 가는지 확인하는 것이 로봇 팔 셋업의 첫 단계입니다.</li>
+      <li><strong>순기구학이 맞으면 손끝도 맞다고 믿는다.</strong> 계산은 링크가 완전한 강체이고 길이가 도면대로라고 가정합니다. 실제 팔은 휘고, 감속기에 유격이 있고, 조립 공차가 있어서 1 m 팔 끝에서 밀리미터 단위 오차가 납니다. 이를 줄이는 작업이 기구학 캘리브레이션입니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 5-1</b><span><var>l</var><sub>1</sub> = <var>l</var><sub>2</sub> = 1 m인 2링크 팔에서 <var>θ</var><sub>1</sub> = 90°, <var>θ</var><sub>2</sub> = −90°일 때 끝점의 위치와 방향은? 먼저 팔 모양을 그려 보세요.</span></summary>
+      <div class="sol"><p>첫 링크는 위로(90°), 둘째 링크는 절대 방향 0°로 오른쪽. 화살표를 더하면 (0, 1) + (1, 0) = <span class="ans">(1, 1), 방향 0°</span>. ㄱ자 모양입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 5-2</b><span>링크 길이 (1, 1, 0.5) m인 3링크 평면 팔에서 조인트 각이 (0°, 90°, −90°)일 때 끝점의 위치와 방향은?</span></summary>
+      <div class="sol"><p>절대 방향: 0°, 90°, 0°. 화살표: (1, 0) + (0, 1) + (0.5, 0) = <span class="ans">(1.5, 1), 방향 0°</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 5-3</b><span><var>l</var><sub>1</sub> = 0.5 m, <var>l</var><sub>2</sub> = 0.3 m인 2링크 팔이 닿을 수 있는 가장 먼 거리와 가장 가까운 거리는? 베이스에서 0.1 m 떨어진 점은 잡을 수 있나요?</span></summary>
+      <div class="sol"><p>가장 먼 거리 <var>l</var><sub>1</sub> + <var>l</var><sub>2</sub> = <span class="ans">0.8 m</span>, 가장 가까운 거리 |<var>l</var><sub>1</sub> − <var>l</var><sub>2</sub>| = <span class="ans">0.2 m</span>. 0.1 m는 안쪽 구멍 안이라 <span class="ans">닿을 수 없습니다</span>. 팔을 완전히 접어도 끝점이 베이스에서 0.2 m 떨어져 있습니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 5-4</b><span>본문의 3D 팔(<var>h</var> = 0.3, <var>l</var><sub>1</sub> = 0.4, <var>l</var><sub>2</sub> = 0.3)에서 <var>q</var> = (0°, −90°, 0°)이면 끝점은 어디인가요?</span></summary>
+      <div class="sol"><p>어깨를 −90° 들면 위팔과 아래팔이 한 줄로 수직으로 섭니다. 높이 0.3 + 0.4 + 0.3 = 1.0. 답 <span class="ans">(0, 0, 1.0)</span>. 이 자세에서는 베이스 yaw를 아무리 돌려도 끝점이 움직이지 않습니다. 7장에서 이런 자세에 이름이 붙습니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>순기구학 = 베이스부터 끝까지 (고정 변환 × 조인트 변환)의 곱. 항상 풀리고 답은 하나.</li>
+      <li>평면 팔: 절대 방향을 누적하며 링크 화살표를 더한다. <var>x</var> = <var>l</var><sub>1</sub>c<sub>1</sub> + <var>l</var><sub>2</sub>c<sub>12</sub>, <var>y</var> = <var>l</var><sub>1</sub>s<sub>1</sub> + <var>l</var><sub>2</sub>s<sub>12</sub>.</li>
+      <li>작업 공간은 |<var>l</var><sub>1</sub> − <var>l</var><sub>2</sub>|에서 <var>l</var><sub>1</sub> + <var>l</var><sub>2</sub> 사이의 고리.</li>
+      <li>URDF의 <code>origin</code>이 고정 변환, <code>axis</code>가 조인트 변환. DH 표는 같은 것의 압축 표기.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>2링크 팔의 순기구학 식을 그림만 그려 놓고 다시 쓸 수 있는가?</li>
+      <li>끝점까지의 거리가 <var>θ</var><sub>1</sub>과 무관한 이유는?</li>
+      <li><code>robot_state_publisher</code>가 하는 계산을 한 문장으로 말하면?</li>
+    </ul>
+  </div>
+  <p>조인트 각에서 끝점으로 가는 길은 쉬웠습니다. 그런데 로봇에게 일을 시킬 때는 반대 방향이 필요합니다. "컵이 (0.6, 0.3)에 있다. 조인트를 몇 도로 해야 하는가?" 다음 장의 역기구학입니다. 순기구학과 달리 답이 없을 수도, 여러 개일 수도 있습니다.</p>
+
+  <div class="quiz" data-quiz="ch5"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch5" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>로봇공학 기초 교본</title>
+<meta name="description" content="좌표 변환에서 기구학, 동역학, 제어, 상태 추정, 경로 계획까지 — 손으로 풀고 코드로 확인하며 로봇공학의 기초를 단단히 세우는 인터랙티브 교본">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;700;800&family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+{{CSS}}
+</style>
+</head>
+<body>
+<!-- Shared arrow markers for all figures -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="arwa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker>
+    <marker id="arws" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--signal)"/></marker>
+    <marker id="arwk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+    <marker id="arwo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ok)"/></marker>
+  </defs>
+</svg>
+
+<div class="shell">
+<aside class="toc" aria-label="목차">
+  <details id="tocd" open>
+    <summary>목차 <span class="meter" id="meter">0 / {{N_CH}} 완료</span></summary>
+    <ol id="tocl">
+      <li class="part">Part I · 로봇을 기술하는 언어</li>
+      <li><a href="#ch1"><span class="n">01</span>로봇의 몸과 자유도<span class="chk" data-c="ch1"></span></a></li>
+      <li><a href="#ch2"><span class="n">02</span>평면 위의 자세와 좌표 변환<span class="chk" data-c="ch2"></span></a></li>
+      <li><a href="#ch3"><span class="n">03</span>3차원 회전<span class="chk" data-c="ch3"></span></a></li>
+      <li><a href="#ch4"><span class="n">04</span>3차원 변환과 프레임 트리<span class="chk" data-c="ch4"></span></a></li>
+      <li class="part">Part II · 움직임의 기하 — 기구학</li>
+      <li><a href="#ch5"><span class="n">05</span>순기구학<span class="chk" data-c="ch5"></span></a></li>
+      <li><a href="#ch6"><span class="n">06</span>역기구학<span class="chk" data-c="ch6"></span></a></li>
+      <li><a href="#ch7"><span class="n">07</span>자코비안: 속도·특이점·힘<span class="chk" data-c="ch7"></span></a></li>
+      <li><a href="#ch8"><span class="n">08</span>이동 로봇 기구학과 오도메트리<span class="chk" data-c="ch8"></span></a></li>
+      <li class="part">Part III · 힘과 제어</li>
+      <li><a href="#ch9"><span class="n">09</span>동역학과 모터<span class="chk" data-c="ch9"></span></a></li>
+      <li><a href="#ch10"><span class="n">10</span>피드백 제어와 PID<span class="chk" data-c="ch10"></span></a></li>
+      <li><a href="#ch11"><span class="n">11</span>궤적 생성<span class="chk" data-c="ch11"></span></a></li>
+      <li class="part">Part IV · 인지·계획 + 실전</li>
+      <li><a href="#ch12"><span class="n">12</span>센서와 상태 추정<span class="chk" data-c="ch12"></span></a></li>
+      <li><a href="#ch13"><span class="n">13</span>지도·경로 계획·경로 추종<span class="chk" data-c="ch13"></span></a></li>
+      <li><a href="#ch14"><span class="n">14</span>실전: 미니 내비게이션 스택<span class="chk" data-c="ch14"></span></a></li>
+      <li class="part">부록</li>
+      <li><a href="#glossary"><span class="n">A</span>기호·용어집</a></li>
+      <li><a href="#refs"><span class="n">B</span>더 공부할 자료</a></li>
+    </ol>
+  </details>
+  <button class="theme-btn" id="themeBtn" type="button">테마 전환 (시스템 / 라이트 / 다크)</button>
+</aside>
+
+<main>
+<header class="cover col">
+  <div class="kicker">Field Manual · 2026 Edition · Book 08</div>
+  <h1>로봇공학 기초 교본</h1>
+  <div class="formula" aria-label="로봇은 좌표 변환 더하기 기구학 더하기 제어 더하기 추정">
+    <span class="term">Robot</span><span class="op">=</span><span class="term h">Frames</span><span class="op">+</span><span class="term">Kinematics</span><span class="op">+</span><span class="term">Control</span><span class="op">+</span><span class="term">Estimation</span>
+  </div>
+  <p class="lede">로봇 소프트웨어를 오래 만져도 "tf가 왜 이 순서로 곱해지는지", "PID 게인이 왜 이 값인지", "오도메트리가 왜 틀어지는지"를 식으로 설명하기는 어렵습니다. 이 책은 그 바닥을 다시 다집니다. 좌표 변환 하나로 시작해 기구학, 동역학, 제어, 상태 추정, 경로 계획을 차례로 쌓습니다. 장마다 <strong>손으로 따라 푸는 예제</strong>와 <strong>풀이가 달린 연습 문제</strong>가 있습니다. 예제 코드는 모두 실행해서 그 출력을 실었고, 손풀이와 연습 문제의 숫자는 스크립트로 다시 계산해 확인했습니다. 마지막 장에서는 배운 것을 전부 이어 붙여 지도 위에서 목표까지 스스로 가는 미니 내비게이션 스택을 완성합니다.</p>
+  <div class="stats"><span><b>{{N_CH}}</b>개 장</span><span><b>{{N_BENCH}}</b>개 실습 벤치</span><span><b>{{N_WORK}}</b>개 손풀이 예제</span><span><b>{{N_EX}}</b>개 연습 문제</span><span><b>{{N_QUIZ}}</b>개 확인 문제</span><span><b>{{N_CODE}}</b>개 검증된 예제 코드</span><span><b>1</b>개 완성 프로젝트</span></div>
+  <div class="call key" style="margin-top:26px"><span class="lab">이 책을 쓰는 법</span>
+    <ul>
+      <li><strong>읽기만 하면 개요만 남습니다.</strong> "손으로 따라 풀기"는 종이에 같이 쓰고, 연습 문제는 풀이를 펼치기 전에 먼저 답을 적어 보세요. 한 장에 1.5~2시간, 주 8시간이면 한 주에 네 장 안팎입니다.</li>
+      <li>장 끝의 "책을 덮고 설명해 보기"에 소리 내어 답할 수 있으면 다음 장으로 넘어갑니다. 막히면 그 절만 다시 읽습니다.</li>
+      <li>수학은 <a href="../math-for-engineers/">엔지니어를 위한 수학 교본</a>의 삼각함수(4장), 벡터(8장), 행렬(9장), 미적분(5~7장), 확률(11~13장)을 씁니다. 장 머리의 "준비물"에 어느 장이 필요한지 적어 두었습니다.</li>
+      <li>코드는 개념 확인용 Python(numpy)이 중심이고, 실제 로봇에 올라가는 형태를 보여 줄 때는 C++17을 함께 싣습니다.</li>
+    </ul>
+  </div>
+</header>
+
+{{CHAPTERS}}
+</main>
+</div>
+
+<script>
+{{JS}}
+</script>
+</body>
+</html>

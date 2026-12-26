@@ -1,0 +1,193 @@
+<!-- ============ CH4 ============ -->
+<section class="chapter col" id="ch4">
+  <div class="eyebrow">Part I · 로봇을 기술하는 언어 — 4장</div>
+  <h2>3차원 변환과 프레임 트리</h2>
+  <p class="goal">이 장을 마치면: 회전과 이동을 4×4 동차 변환으로 묶어 곱하고 뒤집을 수 있고, <code>map → odom → base_link → 센서</code> 프레임 트리에서 임의의 두 프레임 사이 변환을 어떤 행렬들의 곱으로 얻는지 쓸 수 있으며, 카메라처럼 축 약속이 다른 센서의 데이터를 로봇 프레임으로 올바르게 옮길 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>2장(첨자 규칙, 합성, 역)과 3장(회전 행렬). 새 수학은 없습니다. 2장의 3×3이 4×4가 될 뿐입니다.</p>
+
+  <h3>4×4 행렬 하나가 3차원 자세다</h3>
+  <p>3차원 강체의 자세는 방향(회전 행렬 <var>R</var>, 3자유도)과 위치(벡터 <var><b>t</b></var>, 3자유도)입니다. 2장과 똑같이 점 끝에 1을 붙여 하나의 행렬로 묶습니다.</p>
+  <div class="eq"><var>T</var><sub>wb</sub> = <span class="mx c2"><span><var>R</var><sub>wb</sub></span><span><var><b>t</b></var><sub>wb</sub></span><span><b>0</b> <sup>T</sup></span><span>1</span></span> = <span class="mx c4"><span><var>r</var><sub>11</sub></span><span><var>r</var><sub>12</sub></span><span><var>r</var><sub>13</sub></span><span><var>t</var><sub>x</sub></span><span><var>r</var><sub>21</sub></span><span><var>r</var><sub>22</sub></span><span><var>r</var><sub>23</sub></span><span><var>t</var><sub>y</sub></span><span><var>r</var><sub>31</sub></span><span><var>r</var><sub>32</sub></span><span><var>r</var><sub>33</sub></span><span><var>t</var><sub>z</sub></span><span>0</span><span>0</span><span>0</span><span>1</span></span> <small>왼쪽 위 3×3: {b}의 세 축을 {w}에서 본 방향 · 오른쪽 열: {b}의 원점을 {w}에서 본 위치 · 맨 아랫줄은 항상 (0, 0, 0, 1)</small></div>
+  <p>이런 행렬의 모임이 SE(3)입니다. 규칙은 2장에서 하나도 바뀌지 않습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>연산</th><th>식</th><th>기억할 것</th></tr></thead>
+    <tbody>
+      <tr><td>점 변환</td><td><var><b>p</b></var><sub>w</sub> = <var>T</var><sub>wb</sub><var><b>p</b></var><sub>b</sub> &nbsp;(= <var>R</var><var><b>p</b></var><sub>b</sub> + <var><b>t</b></var>)</td><td>첨자가 맞물린다</td></tr>
+      <tr><td>합성</td><td><var>T</var><sub>wc</sub> = <var>T</var><sub>wb</sub><var>T</var><sub>bc</sub></td><td>회전: <var>R</var><sub>wb</sub><var>R</var><sub>bc</sub>, 이동: <var>R</var><sub>wb</sub><var><b>t</b></var><sub>bc</sub> + <var><b>t</b></var><sub>wb</sub></td></tr>
+      <tr><td>역</td><td><var>T</var><sub>bw</sub> = (<var>T</var><sub>wb</sub>)<sup>−1</sup></td><td>회전: <var>R</var><sup>T</sup>, 이동: −<var>R</var><sup>T</sup><var><b>t</b></var>. 일반 역행렬 루틴을 쓸 필요가 없다</td></tr>
+      <tr><td>방향(벡터) 변환</td><td><var><b>v</b></var><sub>w</sub> = <var>R</var><sub>wb</sub><var><b>v</b></var><sub>b</sub></td><td>속도·힘·축 방향처럼 "위치가 아닌 화살표"에는 이동을 더하지 않는다</td></tr>
+    </tbody>
+  </table></div>
+  <p>마지막 줄이 실무에서 자주 틀리는 곳입니다. 동차 좌표의 네 번째 성분이 1이면 "점"(이동의 영향을 받음), 0이면 "방향"(회전만 받음)입니다. 가속도계가 잰 중력 방향을 다른 프레임으로 옮길 때 이동을 더하면 안 됩니다.</p>
+
+  <h3>로봇 한 대의 프레임은 나무를 이룬다</h3>
+  <p>실제 로봇에는 프레임이 수십 개 있습니다. 지도, 로봇 몸체, 바퀴마다, 센서마다, 팔의 링크마다 하나씩. 이 프레임들 사이의 관계를 모두 따로 저장하면 <var>n</var>개 프레임에 <var>n</var>(<var>n</var> − 1)개의 변환이 필요하고 서로 모순될 수도 있습니다. 그래서 <strong>나무(tree)</strong>로 관리합니다. 각 프레임은 부모가 정확히 하나이고, 부모 → 자식 변환 하나만 저장합니다. 나머지는 전부 곱해서 얻습니다.</p>
+  <figure class="fig">
+    <svg viewBox="0 0 720 290" role="img" aria-label="map, odom, base_link, 센서 프레임으로 이루어진 프레임 트리">
+      <rect class="sv-r1" x="20" y="24" width="110" height="46" rx="6"/><text class="sv-t" x="75" y="52" text-anchor="middle">map</text>
+      <rect class="sv-r1" x="200" y="24" width="110" height="46" rx="6"/><text class="sv-t" x="255" y="52" text-anchor="middle">odom</text>
+      <rect class="sv-r3" x="380" y="24" width="120" height="46" rx="6"/><text class="sv-t" x="440" y="52" text-anchor="middle">base_link</text>
+      <path class="sv-ac" d="M130 47H196" marker-end="url(#arwa)"/><path class="sv-ac" d="M310 47H376" marker-end="url(#arwa)"/>
+      <text class="sv-m" x="165" y="38" text-anchor="middle">위치 추정</text><text class="sv-m" x="165" y="84" text-anchor="middle">가끔 점프</text>
+      <text class="sv-m" x="343" y="38" text-anchor="middle">오도메트리</text><text class="sv-m" x="343" y="84" text-anchor="middle">매끄럽지만 드리프트</text>
+      <rect class="sv-r0" x="570" y="10" width="130" height="38" rx="6"/><text class="sv-t" x="635" y="34" text-anchor="middle">lidar</text>
+      <rect class="sv-r0" x="570" y="62" width="130" height="38" rx="6"/><text class="sv-t" x="635" y="86" text-anchor="middle">imu</text>
+      <rect class="sv-r0" x="570" y="114" width="130" height="38" rx="6"/><text class="sv-t" x="635" y="138" text-anchor="middle">camera_link</text>
+      <rect class="sv-r0" x="570" y="190" width="130" height="38" rx="6"/><text class="sv-t" x="635" y="214" text-anchor="middle">camera_optical</text>
+      <rect class="sv-r0" x="380" y="190" width="120" height="38" rx="6"/><text class="sv-t" x="440" y="214" text-anchor="middle">wheel_left</text>
+      <path class="sv-ln" d="M500 40L566 30" marker-end="url(#arw)"/><path class="sv-ln" d="M500 50L566 78" marker-end="url(#arw)"/><path class="sv-ln" d="M500 62L566 128" marker-end="url(#arw)"/>
+      <path class="sv-ln" d="M635 152V186" marker-end="url(#arw)"/><path class="sv-ln" d="M440 70V186" marker-end="url(#arw)"/>
+      <text class="sv-m" x="528" y="120" text-anchor="end">고정(static)</text><text class="sv-m" x="434" y="136" text-anchor="end">조인트 각도</text>
+      <text class="sv-m" x="20" y="262">화살표 = 부모 → 자식 변환 T_부모_자식 하나. 누가 그 값을 내는지가 화살표 위에 적혀 있다.</text>
+      <text class="sv-m" x="20" y="280">map에서 본 카메라 = T_map_odom · T_odom_base · T_base_camera · T_camera_optical</text>
+    </svg>
+    <figcaption>그림 4-1. 이동 로봇의 표준 프레임 트리(REP-105). 각 프레임의 부모는 하나뿐입니다.</figcaption>
+  </figure>
+  <p>두 프레임 사이의 변환을 얻는 방법은 "나무를 타고 걷기"입니다. 부모에서 자식으로 내려가면 저장된 변환을 그대로 곱하고, 자식에서 부모로 올라가면 역을 곱합니다. 라이다에서 본 카메라가 궁금하면 둘의 공통 조상인 <code>base_link</code>까지 올라갔다가 내려옵니다.</p>
+  <div class="eq"><var>T</var><sub>lidar,cam</sub> = (<var>T</var><sub>base,lidar</sub>)<sup>−1</sup> <var>T</var><sub>base,cam</sub> <small>첨자: lidar←base, base←cam. 맞물린다</small></div>
+
+  <div class="bench" id="tfBench">
+    <header><b>실습 벤치 4-A · 프레임 트리에서 길 찾기</b><span>TF TREE</span></header>
+    <div class="body">
+      <div class="ctls">
+        <div class="ctl"><label for="tfTo">어느 프레임으로 (target, 결과를 읽을 기준)</label><select id="tfTo"></select></div>
+        <div class="ctl"><label for="tfFrom">어느 프레임의 데이터를 (source)</label><select id="tfFrom"></select></div>
+      </div>
+      <div class="chain" id="tfChain" aria-live="polite"></div>
+      <div class="matbox" id="tfPath"></div>
+      <div class="status g" id="tfNote"></div>
+    </div>
+  </div>
+  <p>여러 조합을 골라 보세요. target을 <code>map</code>, source를 <code>camera_optical</code>로 두면 저장된 변환 네 개가 그대로 곱해집니다. target을 <code>lidar</code>로 바꾸면 올라가는 구간에 역(<sup>−1</sup>)이 붙습니다. ROS 2에서 <code>tf_buffer.lookup_transform(target, source, time)</code>이 돌려주는 것이 바로 이 곱이며, 그 결과를 source 프레임의 점에 곱하면 target 프레임의 점이 됩니다.</p>
+
+  <h3>map과 odom은 왜 따로 있는가</h3>
+  <p>그림 4-1에서 가장 이상해 보이는 부분은 로봇 위치를 나타내는 변환이 둘로 쪼개져 있다는 것입니다. 이유는 두 종류의 위치 정보가 성격이 정반대이기 때문입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>변환</th><th>누가 내는가</th><th>좋은 점</th><th>나쁜 점</th></tr></thead>
+    <tbody>
+      <tr><td><code>odom → base_link</code></td><td>바퀴 엔코더, IMU 적분(8장)</td><td>빠르고 연속적. 절대 튀지 않음</td><td>오차가 한없이 쌓임(드리프트)</td></tr>
+      <tr><td><code>map → odom</code></td><td>라이다 맵 매칭, GNSS 등 위치 추정(12장)</td><td>드리프트 없음. 지도와 맞음</td><td>느리고, 보정될 때 값이 점프함</td></tr>
+    </tbody>
+  </table></div>
+  <p>제어기는 매끄러운 값이 필요합니다. 위치가 갑자기 20 cm 점프하면 속도 명령이 튑니다. 그래서 속도 제어와 장애물 회피는 <code>odom</code> 프레임에서, 전역 경로 계획은 <code>map</code> 프레임에서 합니다. 위치 추정기는 "지도에서 로봇이 어디인가" <var>T</var><sub>map,base</sub>를 알아낸 다음, 직접 발행하지 않고 오도메트리가 틀린 만큼의 보정값만 계산해 발행합니다.</p>
+  <div class="eq"><var>T</var><sub>map,odom</sub> = <var>T</var><sub>map,base</sub> (<var>T</var><sub>odom,base</sub>)<sup>−1</sup></div>
+  <div class="say"><b>읽는 법</b> <code>map → odom</code>은 물리적인 무언가의 위치가 아니다. "오도메트리가 지금까지 쌓은 오차"를 담는 보정 변환이다. 오도메트리가 완벽하면 영원히 변하지 않는다.</div>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 카메라가 본 물체를 지도에 찍기</span>
+    <p>카메라가 <code>base_link</code>의 앞 0.3 m, 위 0.5 m에 정면을 보고 달려 있습니다. 카메라 영상 처리가 쓰는 <strong>광학 프레임</strong>은 약속이 다릅니다: <var>z</var>가 앞(렌즈가 보는 방향), <var>x</var>가 오른쪽, <var>y</var>가 아래. 검출기가 광학 프레임에서 (0.1, −0.2, 2.0)에 물체가 있다고 합니다. 로봇은 지도에서 (5, 3)에 있고 yaw 90°입니다.</p>
+    <ol>
+      <li><strong>광학 → 몸체 회전을 열로 만든다.</strong> 광학 <var>x</var>(오른쪽)는 몸체에서 −<var>y</var>: (0, −1, 0). 광학 <var>y</var>(아래)는 몸체에서 −<var>z</var>: (0, 0, −1). 광학 <var>z</var>(앞)는 몸체에서 +<var>x</var>: (1, 0, 0). 이 셋을 열로 세우면 <var>R</var> = [[0, 0, 1], [−1, 0, 0], [0, −1, 0]].</li>
+      <li><strong>회전 적용.</strong> <var>R</var>(0.1, −0.2, 2.0) = (2.0, −0.1, 0.2). 말로 풀면 "2 m 앞, 0.1 m 오른쪽, 0.2 m 위". 원래 숫자의 뜻(오른쪽 0.1, 위로 0.2, 앞 2.0)과 맞습니다.</li>
+      <li><strong>카메라 위치를 더한다.</strong> (2.0 + 0.3, −0.1, 0.2 + 0.5) = (2.3, −0.1, 0.7). 이것이 <code>base_link</code> 좌표입니다.</li>
+      <li><strong>몸체 → 지도.</strong> yaw 90°는 (<var>x</var>, <var>y</var>)를 (−<var>y</var>, <var>x</var>)로 보냅니다: (0.1, 2.3, 0.7). 로봇 위치를 더하면 <strong>(5.1, 5.3, 0.7)</strong>.</li>
+    </ol>
+    <p>1번처럼 "각 축이 어디를 향하는지"를 열로 적는 방식은 오일러 각을 머리로 조합하는 것보다 훨씬 덜 틀립니다. 센서를 새로 달 때마다 이 방법으로 회전 행렬을 직접 써 보세요.</p>
+  </div>
+
+  <py file="tf_tree.py" check>
+import numpy as np
+
+def Rz(a): c, s = np.cos(a), np.sin(a); return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
+
+def make_T(R, t):
+    T = np.eye(4); T[:3, :3] = R; T[:3, 3] = t
+    return T
+
+def inv_T(T):
+    R, t = T[:3, :3], T[:3, 3]
+    return make_T(R.T, -R.T @ t)
+
+class FrameTree:
+    """Each frame stores one transform: T_parent_child."""
+    def __init__(self):
+        self.parent, self.T = {}, {}
+
+    def set(self, parent, child, T_parent_child):
+        self.parent[child], self.T[child] = parent, T_parent_child
+
+    def _to_root(self, frame):
+        """T_root_frame and the chain of ancestors."""
+        T, chain = np.eye(4), [frame]
+        while frame in self.parent:
+            T = self.T[frame] @ T
+            frame = self.parent[frame]; chain.append(frame)
+        return T, chain
+
+    def lookup(self, target, source):
+        """T_target_source: multiply it with a point in `source` to get the point in `target`."""
+        T_root_target, _ = self._to_root(target)
+        T_root_source, _ = self._to_root(source)
+        return inv_T(T_root_target) @ T_root_source
+
+R_base_optical = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0.0]])   # columns: optical x, y, z seen from base
+tree = FrameTree()
+tree.set("map", "odom", np.eye(4))
+tree.set("odom", "base_link", make_T(Rz(np.radians(90)), [5.0, 3.0, 0.0]))
+tree.set("base_link", "camera_optical", make_T(R_base_optical, [0.3, 0.0, 0.5]))
+tree.set("base_link", "lidar", make_T(Rz(np.pi), [0.2, 0.0, 0.3]))   # mounted facing backwards
+
+p_optical = np.array([0.1, -0.2, 2.0, 1.0])
+print("in base_link:", np.round(tree.lookup("base_link", "camera_optical") @ p_optical, 3)[:3])
+print("in map      :", np.round(tree.lookup("map", "camera_optical") @ p_optical, 3)[:3])
+print("in lidar    :", np.round(tree.lookup("lidar", "camera_optical") @ p_optical, 3)[:3])
+
+# Localisation says the robot is really at (10.5, 0.2) heading 5 deg,
+# while odometry believes (10.0, 0.0) heading 0 deg. The correction it must publish:
+T_map_base = make_T(Rz(np.radians(5)), [10.5, 0.2, 0])
+T_odom_base = make_T(Rz(0.0), [10.0, 0.0, 0])
+T_map_odom = T_map_base @ inv_T(T_odom_base)
+print("map->odom xy:", np.round(T_map_odom[:2, 3], 3),
+      " yaw:", round(float(np.degrees(np.arctan2(T_map_odom[1, 0], T_map_odom[0, 0]))), 2), "deg")
+assert np.allclose(T_map_odom @ T_odom_base, T_map_base)
+  </py>
+  <p>마지막 결과를 눈여겨보세요. 위치 차이는 (0.5, 0.2)뿐인데 <code>map → odom</code>의 이동은 (0.538, −0.672)입니다. 방향이 5° 틀어져 있으면 원점에서 10 m 떨어진 곳에서는 그 회전이 큰 이동으로 나타나기 때문입니다. 변환을 성분별로 빼서 "보정값"을 만들면 안 되고, 반드시 행렬(또는 2장의 합성·역 식)로 계산해야 하는 이유입니다.</p>
+
+  <h3>변환에는 시각이 붙어 있고, 속도는 점처럼 옮겨지지 않는다</h3>
+  <p>움직이는 로봇에서 프레임 사이의 관계는 시간에 따라 변합니다. 그래서 변환에는 <strong>타임스탬프</strong>가 붙고, 올바른 질문은 "지금의 변환"이 아니라 "<strong>이 센서 데이터가 찍힌 순간의</strong> 변환"입니다. 로봇이 1 rad/s로 돌고 있을 때 100 ms 늦은 변환을 쓰면 방향이 0.1 rad(5.7°) 틀리고, 5 m 앞 물체는 0.5 m 옆에 찍힙니다. tf2는 변환의 이력을 일정 시간 저장해 두고 요청한 시각의 값으로 보간해 줍니다. 센서 드라이버가 정확한 타임스탬프를 찍어야 하는 이유이며, "extrapolation into the future" 에러는 요청한 시각의 변환이 아직 도착하지 않았다는 뜻입니다.</p>
+  <p>또 하나. 점의 좌표는 <var>T</var>를 곱해 옮기지만 <strong>속도는 그렇게 옮겨지지 않습니다.</strong> 로봇이 회전하면 중심에서 떨어진 점은 추가 속도를 얻습니다.</p>
+  <div class="eq"><var><b>v</b></var><sub>점</sub> = <var><b>v</b></var><sub>중심</sub> + <var><b>ω</b></var> × <var><b>r</b></var> <small><var><b>r</b></var>: 중심에서 그 점까지의 벡터. 평면에서 크기는 <var>ω</var> × 거리, 방향은 <var><b>r</b></var>에 수직</small></div>
+  <p>제자리에서 1 rad/s로 도는 로봇의 중심 속도는 0이지만, 앞 0.3 m에 달린 라이다는 옆으로 0.3 m/s로 움직입니다. IMU가 회전 중심에서 떨어져 있으면 가속도계가 원심 가속도를 추가로 읽습니다. 이 "지렛대 효과"(lever arm)는 7장의 자코비안에서 일반적인 형태로 다시 만납니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>카메라의 두 프레임을 섞는다.</strong> <code>camera_link</code>는 몸체 약속(<var>x</var> 앞), <code>camera_optical</code>은 영상 약속(<var>z</var> 앞)입니다. 포인트 클라우드가 바닥에 누워 있거나 하늘로 솟아 보이면 이 둘을 바꿔 쓴 것입니다.</li>
+      <li><strong>나무에 고리를 만든다.</strong> 한 프레임에 부모를 둘 주면(예: 위치 추정기 두 개가 각각 <code>map → base_link</code>를 발행) 변환이 번갈아 덮어써져 로봇이 화면에서 떨립니다.</li>
+      <li><strong>방향 벡터에 이동을 더한다.</strong> 중력 방향, 속도, 법선 벡터는 회전만 적용합니다.</li>
+      <li><strong>센서 장착 오차를 무시한다.</strong> 라이다가 설계보다 1° 틀어져 달리면 10 m 앞에서 17 cm가 어긋납니다. 이 값을 실측으로 맞추는 일이 외부 파라미터(extrinsic) 캘리브레이션입니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 4-1</b><span><var>T</var>의 회전이 <var>R</var><sub>z</sub>(90°), 이동이 (1, 2, 0)입니다. <var>T</var><sup>−1</sup>의 이동 부분을 손으로 구하세요.</span></summary>
+      <div class="sol"><p>−<var>R</var><sup>T</sup><var><b>t</b></var>. <var>R</var><sup>T</sup> = <var>R</var><sub>z</sub>(−90°)는 (<var>x</var>, <var>y</var>)를 (<var>y</var>, −<var>x</var>)로 보냅니다: (1, 2) → (2, −1). 부호를 바꾸면 <span class="ans">(−2, 1, 0)</span>. (−1, −2, 0)이 아닙니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 4-2</b><span>라이다가 <code>base_link</code>의 (0.2, 0, 0.3)에 <strong>뒤를 보도록</strong>(yaw 180°) 달려 있습니다. 라이다 프레임의 점 (1, 0, 0)은 <code>base_link</code>에서 어디인가요?</span></summary>
+      <div class="sol"><p><var>R</var><sub>z</sub>(180°)(1, 0, 0) = (−1, 0, 0). 장착 위치를 더하면 <span class="ans">(−0.8, 0, 0.3)</span>. 라이다의 "앞 1 m"는 로봇의 뒤쪽 0.8 m입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 4-3</b><span>그림 4-1의 트리에서 <code>imu</code> 프레임의 벡터를 <code>odom</code> 프레임으로 옮기는 변환을 저장된 변환들의 곱으로 쓰세요. <code>wheel_left</code>에서 본 <code>lidar</code>는?</span></summary>
+      <div class="sol"><p><var>T</var><sub>odom,imu</sub> = <span class="ans"><var>T</var><sub>odom,base</sub> <var>T</var><sub>base,imu</sub></span> (내려가기만 하므로 역이 없음).</p><p><var>T</var><sub>wheel,lidar</sub> = <span class="ans">(<var>T</var><sub>base,wheel</sub>)<sup>−1</sup> <var>T</var><sub>base,lidar</sub></span> (공통 조상 <code>base_link</code>까지 올라갔다 내려옴).</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 4-4</b><span>로봇이 제자리에서 0.5 rad/s로 좌회전합니다. 중심에서 앞 0.4 m, 왼쪽 0.3 m에 달린 센서의 속력은? 타임스탬프가 50 ms 어긋나면 8 m 앞 물체는 옆으로 얼마나 틀리게 찍히나요?</span></summary>
+      <div class="sol"><p>중심까지 거리 = √(0.4² + 0.3²) = 0.5 m. 속력 = <var>ω</var> × 거리 = 0.5 × 0.5 = <span class="ans">0.25 m/s</span>.</p><p>50 ms 동안 0.5 × 0.05 = 0.025 rad 돌았으므로 8 m 앞에서 8 × 0.025 = <span class="ans">0.2 m</span>.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>3차원 자세 = 4×4 동차 변환 [<var>R</var> <var><b>t</b></var>; 0 1]. 규칙은 2장과 같다.</li>
+      <li>프레임은 나무로 관리한다. 내려가면 곱하고 올라가면 역을 곱한다.</li>
+      <li><code>odom → base_link</code>는 매끄럽지만 드리프트, <code>map → odom</code>은 그 드리프트의 보정값.</li>
+      <li>점은 <var>T</var>로, 방향은 <var>R</var>로만. 변환에는 시각이 있다. 속도에는 <var><b>ω</b></var> × <var><b>r</b></var>이 붙는다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li><code>map → odom</code> 변환이 0이 아니라는 것은 무엇을 뜻하는가?</li>
+      <li>카메라 광학 프레임에서 몸체 프레임으로 가는 회전 행렬을 종이에 바로 쓸 수 있는가?</li>
+      <li>프레임 트리에서 한 프레임이 부모를 둘 가지면 왜 안 되는가?</li>
+    </ul>
+  </div>
+  <p>Part I에서 배운 것은 결국 하나입니다. 프레임에 이름을 붙이고, 변환을 첨자가 맞물리게 곱한다. Part II에서는 이 도구를 로봇의 몸에 적용합니다. 조인트 각도가 주어졌을 때 손끝이 어디 있는지를 변환의 곱으로 구하는 순기구학부터 시작합니다.</p>
+
+  <div class="quiz" data-quiz="ch4"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch4" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

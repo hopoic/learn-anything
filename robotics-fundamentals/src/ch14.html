@@ -1,0 +1,139 @@
+<!-- ============ CH14 ============ -->
+<section class="chapter col" id="ch14">
+  <div class="eyebrow">Part IV · 인지·계획 + 실전 — 14장</div>
+  <h2>실전: 미니 내비게이션 스택</h2>
+  <p class="goal">이 장을 마치면: 지도·경로 계획·경로 추종·바퀴 기구학·오도메트리·EKF를 하나의 제어 고리로 이어 붙인 230줄짜리 내비게이션 스택을 직접 돌리고 고칠 수 있으며, 각 부분이 이 책의 어느 장에 해당하는지, 실제 ROS 2 시스템의 어느 구성요소에 해당하는지 짚을 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>이 책 전체. 특히 2, 8, 12, 13장.</p>
+
+  <h3>무엇을 만드는가</h3>
+  <p>12 m × 6 m의 방에 벽과 장애물이 있습니다. 차동 구동 로봇이 출발점에서 목표점까지 <strong>스스로</strong> 갑니다. 로봇은 지도를 알고 있고, 위치를 아는 랜드마크 다섯 개까지의 거리와 방위를 잴 수 있습니다. 단, 현실의 로봇처럼 결함이 있습니다. 오른쪽 바퀴가 설정값보다 1.5% 크고, 바퀴가 매 순간 조금씩 미끄러집니다. 로봇 자신은 이 사실을 모릅니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>부품</th><th>하는 일</th><th>배운 곳</th></tr></thead>
+    <tbody>
+      <tr><td>지도와 부풀리기</td><td>격자에서 장애물을 로봇 반지름 + 여유만큼 키운다</td><td>13장</td></tr>
+      <tr><td>전역 계획</td><td>A*로 출발 칸에서 목표 칸까지의 경로를 찾는다</td><td>13장</td></tr>
+      <tr><td>경로 추종</td><td>pure pursuit으로 곡률을 구한다. 좌표 변환은 세계 → 로봇</td><td>13장, 2장</td></tr>
+      <tr><td>속도 프로파일</td><td>가속도 한계, 곡선 감속, 목표 앞 감속</td><td>11장</td></tr>
+      <tr><td>바퀴 명령</td><td>(<var>v</var>, <var>ω</var>) → 좌우 바퀴 속도</td><td>8장</td></tr>
+      <tr><td>로봇(시뮬레이션)</td><td>결함 있는 바퀴로 실제 자세가 변한다</td><td>8장</td></tr>
+      <tr><td>오도메트리 + EKF</td><td>엔코더로 예측하고 랜드마크로 보정한다</td><td>8장, 12장</td></tr>
+    </tbody>
+  </table></div>
+  <figure class="fig">
+    <svg viewBox="0 0 720 280" role="img" aria-label="미니 내비게이션 스택의 데이터 흐름">
+      <rect class="sv-r1" x="16" y="20" width="120" height="54" rx="6"/><text class="sv-t" x="76" y="43" text-anchor="middle">지도 + 부풀리기</text><text class="sv-m" x="76" y="62" text-anchor="middle">inflate()</text>
+      <rect class="sv-r2" x="176" y="20" width="120" height="54" rx="6"/><text class="sv-t" x="236" y="43" text-anchor="middle">전역 계획</text><text class="sv-m" x="236" y="62" text-anchor="middle">astar()</text>
+      <rect class="sv-r2" x="336" y="20" width="130" height="54" rx="6"/><text class="sv-t" x="401" y="43" text-anchor="middle">경로 추종</text><text class="sv-m" x="401" y="62" text-anchor="middle">pure_pursuit()</text>
+      <rect class="sv-r2" x="506" y="20" width="130" height="54" rx="6"/><text class="sv-t" x="571" y="43" text-anchor="middle">속도 프로파일</text><text class="sv-m" x="571" y="62" text-anchor="middle">speed_profile()</text>
+      <rect class="sv-r3" x="506" y="120" width="130" height="54" rx="6"/><text class="sv-t" x="571" y="143" text-anchor="middle">바퀴 명령</text><text class="sv-m" x="571" y="162" text-anchor="middle">wheel_speeds()</text>
+      <rect class="sv-r3" x="506" y="210" width="130" height="54" rx="6"/><text class="sv-t" x="571" y="233" text-anchor="middle">로봇 (실제 자세)</text><text class="sv-m" x="571" y="252" text-anchor="middle">바퀴 오차 · 미끄러짐</text>
+      <rect class="sv-r1" x="296" y="210" width="150" height="54" rx="6"/><text class="sv-t" x="371" y="233" text-anchor="middle">엔코더 · 랜드마크 센서</text><text class="sv-m" x="371" y="252" text-anchor="middle">잡음 섞인 측정</text>
+      <rect class="sv-r2" x="96" y="210" width="150" height="54" rx="6"/><text class="sv-t" x="171" y="233" text-anchor="middle">EKF</text><text class="sv-m" x="171" y="252" text-anchor="middle">predict() · update()</text>
+      <path class="sv-ln" d="M136 47H172" marker-end="url(#arw)"/><path class="sv-ln" d="M296 47H332" marker-end="url(#arw)"/><path class="sv-ln" d="M466 47H502" marker-end="url(#arw)"/>
+      <path class="sv-ac" d="M571 74V116" marker-end="url(#arwa)"/><path class="sv-ac" d="M571 174V206" marker-end="url(#arwa)"/><path class="sv-ac" d="M506 237H450" marker-end="url(#arwa)"/><path class="sv-ac" d="M296 237H250" marker-end="url(#arwa)"/>
+      <path class="sv-ac" d="M171 210V140H401V78" marker-end="url(#arwa)"/>
+      <text class="sv-m" x="186" y="160">추정 자세 (x, y, θ): 로봇이 "믿는" 위치</text>
+      <text class="sv-m" x="582" y="98">v, ω</text><text class="sv-m" x="582" y="194">v_L, v_R</text>
+      <text class="sv-m" x="316" y="34" text-anchor="middle">경로</text><text class="sv-m" x="486" y="34" text-anchor="middle">곡률 κ</text>
+    </svg>
+    <figcaption>그림 14-1. 미니 내비게이션 스택. 1장의 그림 1-1과 같은 고리입니다. 경로 추종은 실제 자세가 아니라 <strong>추정 자세</strong>를 보고 움직입니다.</figcaption>
+  </figure>
+  <p>그림에서 가장 중요한 것은 아래쪽 화살표입니다. 제어기는 로봇의 실제 위치를 모릅니다. 추정기가 준 "믿는 위치"를 보고 움직입니다. 추정이 틀리면 제어기는 완벽하게 틀린 곳으로 로봇을 데려갑니다.</p>
+
+  <h3>전체 코드</h3>
+  <p>아래가 전부입니다. numpy만 있으면 돌아갑니다. 처음 보는 식은 없을 것입니다. 함수마다 어느 장의 무엇인지 떠올리며 읽으세요.</p>
+  <py file="mini_nav.py" src="../code/mini_nav.py" check></py>
+  <p>결과의 두 줄을 비교하세요. 같은 로봇, 같은 경로, 같은 제어기입니다. 다른 것은 위치 추정뿐입니다.</p>
+  <ul>
+    <li><strong>오도메트리만</strong> 쓴 로봇은 "도착했다"고 믿고 멈췄지만 실제로는 목표에서 2 m 넘게 떨어져 있고, 가는 도중에 장애물과 부딪쳤습니다. 1.5%의 바퀴 오차가 10 m를 가는 동안 방향을 수십 도 틀어 놓았기 때문입니다(8장 연습 8-4와 같은 계산).</li>
+    <li><strong>EKF + 랜드마크</strong>를 쓴 로봇은 목표에서 몇 cm 안에 도착했고 부딪치지 않았습니다. 바퀴의 결함은 그대로인데, 0.5초마다 들어오는 랜드마크 관측이 쌓이는 오차를 계속 지워 준 것입니다.</li>
+  </ul>
+  <p>그리고 코드의 주석 하나를 눈여겨보세요. EKF의 방향 잡음 <var>Q</var>를 일부러 넉넉하게 잡았습니다. 바퀴 크기 오차는 평균 0인 잡음이 아니라 한쪽으로만 쌓이는 편향이라서, 12장에서 말한 대로 필터가 가정하는 것보다 큰 불확실성으로 덮어 주지 않으면 필터가 자기 예측을 과신해 측정을 충분히 반영하지 못합니다.</p>
+
+  <div class="bench" id="navBench">
+    <header><b>실습 벤치 14-A · 미니 내비게이션 시뮬레이터</b><span>NAVIGATION</span></header>
+    <div class="body">
+      <p class="explain" style="min-height:0">지도의 빈 곳을 눌러 목표를 정하세요. 위 코드와 같은 알고리즘이 브라우저에서 돕니다.</p>
+      <div class="ctls">
+        <div class="ctl"><label for="nvInfl">부풀림 여유 (m)</label><output id="oNvInfl"></output><input type="range" id="nvInfl" min="0" max="0.6" step="0.05" value="0.15"></div>
+        <div class="ctl"><label for="nvLd">주시 거리 L_d (m)</label><output id="oNvLd"></output><input type="range" id="nvLd" min="0.2" max="2" step="0.05" value="0.6"></div>
+        <div class="ctl"><label for="nvErr">오른쪽 바퀴 지름 오차 (%)</label><output id="oNvErr"></output><input type="range" id="nvErr" min="-3" max="3" step="0.1" value="1.5"></div>
+        <div class="ctl"><label for="nvFix">랜드마크 관측 간격 (s)</label><output id="oNvFix"></output><input type="range" id="nvFix" min="0.25" max="6" step="0.25" value="0.5"></div>
+      </div>
+      <div class="row" style="gap:12px;margin-bottom:8px">
+        <span class="seg" id="nvLoc" role="group" aria-label="위치 추정 방식"><button type="button" data-v="1" aria-pressed="true">EKF + 랜드마크</button><button type="button" data-v="0" aria-pressed="false">오도메트리만</button></span>
+        <button class="btn pri" type="button" id="nvPlay">재생</button>
+      </div>
+      <svg class="plot tap" id="nvSvg" viewBox="0 0 600 310" role="img" aria-label="격자 지도, 계획된 경로, 로봇의 실제 궤적과 추정 궤적"></svg>
+      <div class="legend"><span><i style="background:var(--muted)"></i>계획 경로</span><span><i style="background:var(--accent)"></i>실제로 지나간 길</span><span><i style="background:var(--signal)"></i>로봇이 믿은 길</span><span><i style="background:var(--ok)"></i>랜드마크</span><span><i style="background:color-mix(in srgb,var(--signal) 40%,transparent)"></i>부풀린 영역</span></div>
+      <div class="readout"><div><small>계획 경로 길이</small><b id="nvLen">—</b></div><div><small>멈출 때까지 걸린 시간</small><b id="nvTime">—</b></div><div><small>목표까지 실제 거리</small><b id="nvErrOut">—</b></div><div><small>장애물과의 최소 간격</small><b id="nvClr">—</b></div></div>
+      <div class="status g" id="nvNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>다음을 실험하세요. 각각이 앞 장의 주장 하나를 확인합니다.</p>
+  <ol class="steps">
+    <li><strong>"오도메트리만"으로 바꾼다.</strong> 주황 선(믿은 길)은 계획 경로를 얌전히 따라가는데 파란 선(실제)은 벗어납니다. 로봇의 관점에서는 모든 것이 정상입니다.</li>
+    <li><strong>바퀴 오차를 0%로 한다.</strong> 오도메트리만으로도 도착합니다. 미끄러짐 잡음만으로는 10 m에서 크게 틀어지지 않습니다. 체계적 오차가 문제였습니다.</li>
+    <li><strong>바퀴 오차를 1.5%로 되돌리고 EKF로 돌아가 관측 간격을 늘린다.</strong> 몇 초까지 버티는지 찾아보세요. 관측 사이에 쌓인 오차가 통로의 여유를 넘는 순간 부딪칩니다.</li>
+    <li><strong>관측 간격을 0.5초로 되돌리고 부풀림 여유를 0으로 한다.</strong> 계획 경로가 조금 짧아지는 대신 장애물 모서리에 바짝 붙어, 장애물과의 최소 간격이 절반 아래로 줄어듭니다. 부딪치지 않은 것은 여유가 있어서가 아니라 이번 잡음이 순했기 때문입니다. 반대로 0.6까지 올리면 통로가 막혀 경로가 없어집니다.</li>
+    <li><strong>부풀림 여유를 0.15로 되돌리고 주시 거리를 1.5 이상으로 한다.</strong> 모퉁이를 크게 잘라 먹어 부풀린 영역을 지나 장애물에 닿습니다(13장).</li>
+    <li><strong>목표를 여러 곳에 찍어 본다.</strong> 벽 건너편, 좁은 틈 뒤, 부풀린 영역 안(경로 없음).</li>
+  </ol>
+
+  <h3>실제 시스템과 나란히 놓기</h3>
+  <p>이 230줄은 장난감이지만 구조는 진짜와 같습니다. ROS 2 내비게이션 스택에서 같은 역할을 하는 것을 나란히 놓으면 이렇습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>mini_nav.py</th><th>ROS 2 / Nav2</th><th>실제 시스템이 더 하는 일</th></tr></thead>
+    <tbody>
+      <tr><td><code>WORLD</code>, <code>inflate()</code></td><td><code>map_server</code>, <code>costmap_2d</code></td><td>센서로 본 새 장애물을 실시간으로 추가, 비용의 완만한 감소, 여러 층</td></tr>
+      <tr><td><code>astar()</code></td><td>planner server (NavFn, Smac)</td><td>비용을 고려한 경로, 경로 다듬기, 로봇의 회전 반지름 제약</td></tr>
+      <tr><td><code>pure_pursuit()</code>, <code>speed_profile()</code></td><td>controller server (Regulated Pure Pursuit 등)</td><td>충돌 예측, 속도에 비례하는 주시 거리, 제자리 회전 후 출발</td></tr>
+      <tr><td><code>wheel_speeds()</code>, <code>odom_step()</code></td><td><code>ros2_control</code>의 <code>diff_drive_controller</code></td><td>하드웨어 인터페이스, 속도·가속도 제한, 명령 타임아웃</td></tr>
+      <tr><td><code>Ekf.predict()</code></td><td><code>robot_localization</code> → <code>odom → base_link</code></td><td>IMU 융합, 3차원 상태, 센서별 타임스탬프 처리</td></tr>
+      <tr><td><code>Ekf.update()</code></td><td>AMCL 또는 SLAM → <code>map → odom</code></td><td>랜드마크 대신 라이다 스캔 전체를 지도와 맞춤, 여러 가설</td></tr>
+      <tr><td><code>navigate()</code>의 <code>while</code></td><td>BT navigator, 각 서버의 타이머</td><td>주기가 다른 여러 고리, 재계획, 막혔을 때의 복구 행동</td></tr>
+      <tr><td>변수 이름의 <code>truth</code> / <code>est</code></td><td>tf 트리(4장)</td><td>프레임 이름과 시각이 붙은 변환</td></tr>
+    </tbody>
+  </table></div>
+  <p>실물 로봇에서는 <code>truth</code>가 없습니다. 실제 자세는 누구도 모르고, 추정이 맞는지는 "로봇이 벽에 부딪치지 않는가", "같은 자리로 돌아왔을 때 지도와 맞는가" 같은 간접 증거로만 확인합니다. 시뮬레이션이 값진 이유가 여기 있습니다. 정답을 아는 상태에서 추정기와 제어기를 시험할 수 있습니다.</p>
+
+  <h3>확장 과제</h3>
+  <p>각 과제는 <code>mini_nav.py</code>를 직접 고쳐서 해 보세요. 어느 장을 다시 쓰는지 적어 두었습니다.</p>
+  <div class="ladder">
+    <div><b>과제 1</b><span><strong>바퀴 편향을 추정한다 (12장).</strong> EKF의 상태를 (<var>x</var>, <var>y</var>, <var>θ</var>, <var>k</var>)로 늘려 오른쪽 바퀴의 크기 비율 <var>k</var>를 함께 추정하세요. 예측에서 <var>d</var><sub>R</sub>에 <var>k</var>를 곱하고 <var>F</var>를 4×4로 다시 유도합니다(수치 미분으로 검증). <var>Q</var>의 방향 항을 원래대로 줄여도 잘 따라가는지 확인하세요.</span></div>
+    <div><b>과제 2</b><span><strong>랜드마크가 가려진다 (13장).</strong> 로봇과 랜드마크를 잇는 선분이 장애물 칸을 지나면 그 관측은 쓰지 않도록 하세요(격자 위의 선분 검사). 보이는 랜드마크가 없는 구간에서 <var>P</var>가 어떻게 커지는지 출력하세요.</span></div>
+    <div><b>과제 3</b><span><strong>불확실할 때 천천히 간다 (11·12장).</strong> EKF의 위치 표준편차 √(<var>P</var><sub>xx</sub> + <var>P</var><sub>yy</sub>)가 커지면 최대 속도를 낮추도록 <code>speed_profile()</code>을 고치세요. 관측 간격이 길어도 충돌 없이 도착하는지 봅니다.</span></div>
+    <div><b>과제 4</b><span><strong>모터의 동역학을 넣는다 (9·10장).</strong> 바퀴가 명령 속도를 즉시 내는 대신, 관성을 가진 바퀴를 PI 속도 제어기로 구동하도록 바꾸세요. 주시 거리가 짧을 때 흔들림이 생기는지 확인합니다.</span></div>
+    <div><b>과제 5</b><span><strong>움직이는 장애물과 재계획 (13장).</strong> 경로 위에 장애물이 새로 나타나면 그 칸을 막고 현재 위치에서 A*를 다시 돌리세요. 전역 계획과 지역 제어를 다른 주기로 돌리는 구조가 왜 필요한지 체감할 수 있습니다.</span></div>
+    <div><b>과제 6</b><span><strong>ROS 2로 옮긴다.</strong> 같은 지도를 Gazebo나 MuJoCo의 차동 구동 로봇에 주고, 이 장의 함수를 <code>cmd_vel</code>을 내는 노드 하나로 감싸 보세요. 그다음 Nav2로 바꿔 파라미터 하나하나가 이 책의 어느 식인지 찾아봅니다.</span></div>
+  </div>
+
+  <h3>최종 체크리스트</h3>
+  <p>아래 질문에 식을 쓰며 답할 수 있다면 로봇공학의 기초가 선 것입니다. 막히는 줄이 있으면 괄호 안의 장으로 돌아가 "손으로 따라 풀기"를 다시 해 보세요.</p>
+  <ul class="steps">
+    <li>로봇이 본 점을 지도 좌표로 옮기는 변환을 첨자가 맞물리게 쓸 수 있는가? 역변환의 이동 부분은? (2, 4장)</li>
+    <li>쿼터니언 (<var>x</var>, <var>y</var>, <var>z</var>, <var>w</var>) = (0, 0, 0.707, 0.707)이 어떤 회전인지 읽을 수 있는가? 짐벌 락이 무엇을 잃는 것인지 설명할 수 있는가? (3장)</li>
+    <li><code>map → odom → base_link</code>에서 각 변환을 누가 내고 왜 둘로 나뉘는지 설명할 수 있는가? (4장)</li>
+    <li>2링크 팔의 순기구학과 역기구학을 그림에서 유도하고, 해가 몇 개인지 판정할 수 있는가? (5, 6장)</li>
+    <li>자코비안의 열을 그림으로 그리고, 특이점에서 무슨 일이 생기는지, <var><b>τ</b></var> = <var>J</var><sup>T</sup><var><b>F</b></var>가 왜 성립하는지 말할 수 있는가? (7장)</li>
+    <li>엔코더 카운트에서 자세 갱신까지의 식을 쓰고, 방향 오차가 왜 가장 해로운지 숫자로 보일 수 있는가? (8장)</li>
+    <li>1링크 팔의 운동 방정식을 세우고 버티는 토크와 반사 관성을 계산할 수 있는가? (9장)</li>
+    <li>원하는 <var>ω</var><sub>n</sub>, <var>ζ</var>에서 <var>K</var><sub>p</sub>, <var>K</var><sub>d</sub>를 구하고, 정상상태 오차를 없애는 두 가지 방법의 차이를 설명할 수 있는가? (10장)</li>
+    <li>속도·가속도 한계에서 사다리꼴 프로파일의 시간을 계산할 수 있는가? (11장)</li>
+    <li>EKF의 예측과 보정에서 <var>P</var>가 어떻게 변하는지, <var>Q</var>와 <var>R</var>이 무엇을 정하는지 설명할 수 있는가? (12장)</li>
+    <li>부풀리기, A*의 <var>f</var> = <var>g</var> + <var>h</var>, pure pursuit의 <var>κ</var> = 2<var>y</var><sub>l</sub>/<var>L</var><sub>d</sub>²를 각각 한 문장으로 설명할 수 있는가? (13장)</li>
+  </ul>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>내비게이션 = 계획 → 추종 → 구동 → 감지 → 추정의 고리. 제어기는 실제 자세가 아니라 추정 자세를 보고 움직인다.</li>
+      <li>같은 제어기라도 위치 추정이 틀리면 완벽하게 틀린 곳으로 간다. 작은 체계적 오차는 거리에 비례해 커진다.</li>
+      <li>드리프트하는 예측(오도메트리)과 드리프트 없는 보정(바깥을 보는 센서)을 섞는 것이 해법이다.</li>
+      <li>여유(부풀림, 주시 거리, 속도)는 추정과 추종의 오차를 흡수하는 완충재다.</li>
+    </ul>
+  </div>
+  <p>수고하셨습니다. 좌표계 하나에서 시작해 스스로 길을 찾아가는 로봇까지 왔습니다. 이 책에서 다룬 것은 기초이고, 그 위에 올라가는 것들(3차원 SLAM, 전신 제어, 모델 예측 제어, 강화학습 기반 보행과 조작)은 모두 여기서 배운 낱말로 쓰여 있습니다. 논문이나 소스 코드에서 <var>T</var>, <var>J</var>, <var>M</var>(<var>q</var>), <var>K</var>, <var>P</var>가 나오면 이제 그것이 무엇을 뜻하고 왜 거기 있는지 알 것입니다. 다음에 읽을 자료는 부록 B에 정리했습니다.</p>
+
+  <div class="quiz" data-quiz="ch14"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch14" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

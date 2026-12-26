@@ -1,0 +1,240 @@
+<!-- ============ CH12 ============ -->
+<section class="chapter col" id="ch12">
+  <div class="eyebrow">Part IV · 인지·계획 + 실전 — 12장</div>
+  <h2>센서와 상태 추정</h2>
+  <p class="goal">이 장을 마치면: 엔코더·자이로·가속도계·라이다 각각이 어떤 방식으로 틀리는지 구분할 수 있고, 상보 필터의 계수를 시정수로부터 정할 수 있으며, 로봇 자세의 불확실성이 이동하면서 어떻게 커지고 랜드마크 관측으로 어떻게 줄어드는지를 EKF의 예측·보정 식으로 계산할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>8장(오도메트리), 분산과 정규분포(<a href="../math-for-engineers/#ch12">수학 교본 12장</a>), 1차원 칼만 필터(<a href="../math-for-engineers/#ch13">13장</a>). 13장의 필터를 평면 로봇으로 넓히는 것이 이 장의 핵심입니다.</p>
+
+  <h3>센서는 저마다 다른 방식으로 틀린다</h3>
+  <p>지금까지는 로봇이 자기 자세를 안다고 가정했습니다. 실제로는 어떤 센서도 자세를 직접, 정확히 알려 주지 않습니다. <strong>상태 추정</strong>(state estimation)은 불완전한 센서들로부터 "가장 그럴듯한 상태"와 "그 추정을 얼마나 믿을 수 있는지"를 계산하는 일입니다. 출발점은 각 센서의 오차가 어떤 성격인지 아는 것입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>센서</th><th>재는 것</th><th>잘하는 것</th><th>틀리는 방식</th></tr></thead>
+    <tbody>
+      <tr><td>바퀴 엔코더</td><td>바퀴 회전량</td><td>짧은 거리의 이동량, 매우 빠르고 매끄러움</td><td>미끄러짐, 바퀴 지름 오차. 적분하므로 <strong>드리프트</strong>(8장)</td></tr>
+      <tr><td>자이로(IMU)</td><td>각속도</td><td>빠른 회전, 미끄러짐과 무관</td><td>0이 아닌 <strong>바이어스</strong>. 적분하면 각도가 시간에 비례해 틀어짐</td></tr>
+      <tr><td>가속도계(IMU)</td><td>중력 + 가속도</td><td>정지 시 기울기(중력 방향). 드리프트 없음</td><td>진동과 로봇 자신의 가속에 크게 흔들림. 두 번 적분한 위치는 수 초 만에 쓸모없어짐</td></tr>
+      <tr><td>2D·3D 라이다</td><td>주변까지의 거리</td><td>지도와 맞춰 보면 절대 위치. 드리프트 없음</td><td>느림(10~20 Hz), 긴 복도처럼 특징 없는 곳에서 모호, 유리·검은 물체</td></tr>
+      <tr><td>카메라</td><td>영상</td><td>풍부한 특징, 마커·물체 인식</td><td>조명, 빠른 움직임의 흐림, 거리 정보가 약함(단안)</td></tr>
+      <tr><td>GNSS, UWB</td><td>절대 위치</td><td>넓은 영역에서 드리프트 없음</td><td>느림, 수 cm~수 m의 잡음, 실내·건물 옆에서 끊기거나 튐</td></tr>
+    </tbody>
+  </table></div>
+  <p>표를 가로질러 보면 센서가 두 무리로 나뉩니다. 자기 몸의 움직임을 재는 센서(엔코더, IMU)는 <strong>빠르고 매끄럽지만 적분해야 해서 드리프트</strong>합니다. 바깥 세계를 보는 센서(라이다, 카메라, GNSS)는 <strong>드리프트가 없지만 느리고 잡음이 크며 가끔 튑니다</strong>. 약점이 정확히 반대입니다. 그래서 둘을 섞으면 각자의 장점만 남길 수 있습니다. 이것이 센서 융합의 전부이고, 4장에서 본 <code>odom</code>과 <code>map</code> 프레임의 분리가 바로 이 두 무리의 반영입니다.</p>
+
+  <h3>상보 필터: 빠른 것은 자이로에서, 느린 것은 가속도계에서</h3>
+  <p>가장 단순한 융합으로 감을 잡습니다. 로봇의 기울기(pitch)를 알고 싶습니다. 자이로의 각속도를 적분하면 빠르고 매끄러운 각도가 나오지만 바이어스 때문에 천천히 틀어집니다. 가속도계가 읽은 중력 방향에서도 기울기를 계산할 수 있고(<var>θ</var><sub>acc</sub> = atan2(−<var>a</var><sub>x</sub>, <var>a</var><sub>z</sub>)) 틀어지지는 않지만 진동에 심하게 흔들립니다. <strong>상보 필터</strong>(complementary filter)는 둘을 한 줄로 섞습니다.</p>
+  <div class="eq"><var>θ</var> ← <var>α</var> (<var>θ</var> + <var>ω</var><sub>gyro</sub> <var>dt</var>) + (1 − <var>α</var>) <var>θ</var><sub>acc</sub>, &nbsp;&nbsp; <var>α</var> = <span class="fr"><span><var>τ</var></span><span><var>τ</var> + <var>dt</var></span></span></div>
+  <div class="say"><b>읽는 법</b> 매 주기 자이로로 한 걸음 나아간 값을 대부분(<var>α</var>, 예: 98%) 믿고, 가속도계 쪽으로 조금(2%)만 끌어당긴다. 빠른 변화는 자이로가, 긴 시간의 평균은 가속도계가 정한다.</div>
+  <p>수학 교본 7장의 지수 이동 평균(EMA)과 같은 구조입니다. 시정수 <var>τ</var>가 경계입니다. <var>τ</var>보다 빠른 움직임은 자이로를 따르고, <var>τ</var>보다 느린 추세는 가속도계를 따릅니다. 자이로 바이어스 <var>b</var>가 남기는 오차는 한없이 쌓이지 않고 약 <var>b</var> × <var>τ</var>에서 멈춥니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 상보 필터 계수와 남는 오차</span>
+    <p>IMU를 100 Hz(<var>dt</var> = 0.01 s)로 읽고, 시정수를 0.5 s로 잡습니다. 자이로 바이어스는 0.5°/s입니다.</p>
+    <ol>
+      <li><var>α</var> = 0.5/(0.5 + 0.01) = <strong>0.980</strong>. 매 주기 자이로 98%, 가속도계 2%.</li>
+      <li>자이로만 적분했을 때: 바이어스가 1분에 0.5 × 60 = 30° 쌓입니다. 쓸 수 없습니다.</li>
+      <li>상보 필터에서 바이어스가 남기는 오차: 약 0.5°/s × 0.5 s = <strong>0.25°</strong>에서 멈춥니다.</li>
+      <li>시정수를 2 s로 늘리면 가속도계 잡음의 영향은 절반으로 줄지만(4배 길게 평균하므로 표준편차는 1/√4) 바이어스 오차는 1°로 커집니다. 이 줄다리기가 튜닝입니다.</li>
+    </ol>
+  </div>
+  <p>상보 필터는 계수가 고정입니다. "지금 가속도계를 얼마나 믿을 수 있는가"가 상황에 따라 달라져도(로봇이 급가속 중이면 믿으면 안 됨) 반영하지 못합니다. 믿는 정도를 불확실성으로부터 매 순간 계산하는 것이 칼만 필터입니다.</p>
+
+  <h3>추정값에는 불확실성이 따라다닌다: 예측하면 커지고</h3>
+  <p>수학 교본 13장의 1차원 칼만 필터는 위치 추정값 <var class="ht">x</var>과 그 분산 <var>P</var>를 함께 들고 다녔습니다. 평면 로봇에서는 상태가 벡터 <var><b>x</b></var> = (<var>x</var>, <var>y</var>, <var>θ</var>)이고, 분산은 3×3 <strong>공분산 행렬</strong> <var>P</var>가 됩니다. 대각 원소는 각 성분의 분산(<var>σ</var><sub>x</sub>², <var>σ</var><sub>y</sub>², <var>σ</var><sub>θ</sub>²), 비대각 원소는 "한 성분이 틀렸으면 다른 성분도 이만큼 틀렸을 것"이라는 상관을 담습니다. 그림으로는 위치 추정값 둘레의 <strong>타원</strong>입니다.</p>
+  <p><strong>예측 단계</strong>는 8장의 오도메트리입니다. 엔코더가 준 이동량 (<var>d</var>, Δ<var>θ</var>)로 평균을 옮기고, 불확실성을 키웁니다.</p>
+  <div class="eq"><var><b>x</b></var> ← <var>f</var>(<var><b>x</b></var>, <var>d</var>, Δ<var>θ</var>) &nbsp;(8장의 갱신식), &nbsp;&nbsp; <var>P</var> ← <var>F</var> <var>P</var> <var>F</var><sup>T</sup> + <var>Q</var></div>
+  <div class="eq" style="font-size:17px"><var>F</var> = <span class="mx c3"><span>1</span><span>0</span><span>−<var>d</var> sin <var>θ</var><sub>m</sub></span><span>0</span><span>1</span><span><var>d</var> cos <var>θ</var><sub>m</sub></span><span>0</span><span>0</span><span>1</span></span> <small><var>θ</var><sub>m</sub> = <var>θ</var> + Δ<var>θ</var>/2 · <var>F</var>는 갱신식 <var>f</var>를 상태로 미분한 자코비안(7장과 같은 뜻의 낱말) · <var>Q</var>는 이번 걸음에서 새로 더해지는 오도메트리 잡음의 분산</small></div>
+  <p>1차원에서는 <var>P</var> ← <var>P</var> + <var>Q</var>였습니다. 달라진 것은 <var>F</var><var>P</var><var>F</var><sup>T</sup>입니다. <var>F</var>의 셋째 열이 하는 일을 읽어 보세요. "방향이 조금 틀려 있었다면, 이번에 <var>d</var>만큼 가는 동안 위치가 진행 방향의 옆으로 <var>d</var> × (방향 오차)만큼 더 틀어진다." 8장에서 숫자로 본 "방향 오차가 위치 오차를 만든다"가 행렬로 적힌 것입니다. 방정식이 비선형(sin, cos)이라 매 걸음 그 자리에서 미분해 선형으로 근사하기 때문에 <strong>확장</strong> 칼만 필터(EKF)라고 부릅니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 2 · 방향 불확실성이 옆 방향 불확실성으로 번진다</span>
+    <p>로봇이 <var>θ</var> = 0(+<var>x</var> 방향)으로 직진합니다. 처음 불확실성은 <var>σ</var><sub>x</sub> = <var>σ</var><sub>y</sub> = 0.1 m, <var>σ</var><sub>θ</sub> = 1°(0.0173 rad), 즉 <var>P</var> = diag(0.01, 0.01, 0.0003). 오도메트리 잡음은 없다고 치고(<var>Q</var> = 0) 1 m씩 전진합니다.</p>
+    <ol>
+      <li><var>θ</var><sub>m</sub> = 0, <var>d</var> = 1이므로 <var>F</var> = [[1, 0, 0], [0, 1, 1], [0, 0, 1]]. <var>y</var>의 오차에 <var>θ</var>의 오차가 1배로 더해진다는 뜻입니다.</li>
+      <li>한 걸음 뒤의 <var>y</var> 분산: <var>P</var><sub>yy</sub> + 2 <var>P</var><sub>yθ</sub> + <var>P</var><sub>θθ</sub> = 0.01 + 0 + 0.0003 = 0.0103. 그리고 새로 생긴 상관 <var>P</var><sub>yθ</sub> = 0.0003.</li>
+      <li><var>n</var>걸음 뒤: <var>F</var>를 <var>n</var>번 곱하면 (2, 3) 원소가 <var>n</var>이 되므로 <var>P</var><sub>yy</sub> = 0.01 + <var>n</var>² × 0.0003.</li>
+      <li>10 m 뒤: 0.01 + 100 × 0.0003 = 0.04 → <var>σ</var><sub>y</sub> = <strong>0.2 m</strong>. <var>σ</var><sub>x</sub>는 여전히 0.1 m.</li>
+    </ol>
+    <p>처음엔 동그랗던 불확실성 타원이 진행 방향의 옆으로 길쭉해집니다. 1°의 방향 불확실성이 10 m 뒤 17 cm의 옆 방향 불확실성을 보탠 것입니다(10 × 0.0173). 잡음이 하나도 없어도 이만큼 커집니다.</p>
+  </div>
+
+  <h3>관측하면 줄어든다: 랜드마크로 보정하기</h3>
+  <p><strong>보정 단계</strong>는 바깥을 보는 센서가 맡습니다. 지도에서 위치 (<var>l</var><sub>x</sub>, <var>l</var><sub>y</sub>)를 아는 표지(랜드마크)까지의 <strong>거리</strong>와 <strong>방위</strong>(로봇 정면 기준의 각도)를 쟀다고 합시다. 먼저 지금의 추정 자세가 맞다면 무엇이 측정됐어야 하는지를 계산합니다(관측 모델 <var>h</var>).</p>
+  <div class="eq"><var>h</var>(<var><b>x</b></var>) = <span class="mx c1"><span>√<span class="rt">Δ<var>x</var>² + Δ<var>y</var>²</span></span><span>atan2(Δ<var>y</var>, Δ<var>x</var>) − <var>θ</var></span></span>, &nbsp;&nbsp; Δ<var>x</var> = <var>l</var><sub>x</sub> − <var>x</var>, &nbsp;Δ<var>y</var> = <var>l</var><sub>y</sub> − <var>y</var></div>
+  <p>실제 측정 <var><b>z</b></var>와 예상 <var>h</var>(<var><b>x</b></var>)의 차이 <var><b>ν</b></var>(혁신, innovation)가 "추정이 틀린 정도에 대한 단서"입니다. 이것을 얼마나 반영할지 정하는 것이 칼만 이득 <var>K</var>입니다.</p>
+  <div class="eq" style="font-size:17.5px"><var><b>ν</b></var> = <var><b>z</b></var> − <var>h</var>(<var><b>x</b></var>) &nbsp;(각도 성분은 감싸기), &nbsp;&nbsp; <var>S</var> = <var>H</var><var>P</var><var>H</var><sup>T</sup> + <var>R</var>, &nbsp;&nbsp; <var>K</var> = <var>P</var><var>H</var><sup>T</sup><var>S</var><sup>−1</sup><br><var><b>x</b></var> ← <var><b>x</b></var> + <var>K</var><var><b>ν</b></var>, &nbsp;&nbsp; <var>P</var> ← (<var>I</var> − <var>K</var><var>H</var>) <var>P</var> <small><var>H</var>: <var>h</var>를 상태로 미분한 자코비안(2×3) · <var>R</var>: 센서 잡음의 공분산 · <var>S</var>: 혁신이 가질 것으로 예상되는 분산</small></div>
+  <p>수학 교본 13장의 1차원 식과 한 줄씩 대응시켜 보세요. 모양이 같습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>1차원 (수학 교본 13장)</th><th>평면 로봇 EKF</th></tr></thead>
+    <tbody>
+      <tr><td>예측</td><td><var>x</var> ← <var>x</var> + <var>u</var> <var>dt</var>, &nbsp;<var>P</var> ← <var>P</var> + <var>Q</var></td><td><var><b>x</b></var> ← <var>f</var>(<var><b>x</b></var>, <var><b>u</b></var>), &nbsp;<var>P</var> ← <var>F</var><var>P</var><var>F</var><sup>T</sup> + <var>Q</var></td></tr>
+      <tr><td>이득</td><td><var>K</var> = <var>P</var> / (<var>P</var> + <var>R</var>)</td><td><var>K</var> = <var>P</var><var>H</var><sup>T</sup>(<var>H</var><var>P</var><var>H</var><sup>T</sup> + <var>R</var>)<sup>−1</sup></td></tr>
+      <tr><td>보정</td><td><var>x</var> ← <var>x</var> + <var>K</var>(<var>z</var> − <var>x</var>)</td><td><var><b>x</b></var> ← <var><b>x</b></var> + <var>K</var>(<var><b>z</b></var> − <var>h</var>(<var><b>x</b></var>))</td></tr>
+      <tr><td>불확실성</td><td><var>P</var> ← (1 − <var>K</var>) <var>P</var></td><td><var>P</var> ← (<var>I</var> − <var>K</var><var>H</var>) <var>P</var></td></tr>
+    </tbody>
+  </table></div>
+  <p>나눗셈이 역행렬이 되고, <var>H</var>가 "측정이 상태의 어느 성분을 얼마나 보는가"를 알려 주는 역할로 끼어들었을 뿐입니다. 불확실성이 큰 성분(<var>P</var>가 큼)일수록, 센서가 정확할수록(<var>R</var>이 작음) 측정을 많이 반영합니다. 거리와 방위 두 숫자만 쟀는데 (<var>x</var>, <var>y</var>, <var>θ</var>) 세 성분이 모두 고쳐지는 것은 <var>P</var>의 비대각 원소(상관) 덕분입니다.</p>
+
+  <div class="bench" id="ekfBench">
+    <header><b>실습 벤치 12-A · 오도메트리와 EKF 위치 추정</b><span>EKF</span></header>
+    <div class="body">
+      <p class="explain" style="min-height:0">로봇이 60초 동안 원을 두 바퀴쯤 돕니다. 오도메트리에는 방향 편향과 잡음이 있고, 로봇은 일정 간격으로 가장 가까운 랜드마크까지의 거리와 방위를 잽니다.</p>
+      <div class="ctls">
+        <div class="ctl"><label for="ekB">오도메트리 방향 편향 (°/s)</label><output id="oEkB"></output><input type="range" id="ekB" min="0" max="2" step="0.05" value="0.6"></div>
+        <div class="ctl"><label for="ekN">오도메트리 잡음 (배율)</label><output id="oEkN"></output><input type="range" id="ekN" min="0" max="4" step="0.1" value="1"></div>
+        <div class="ctl"><label for="ekR">거리 측정 잡음 σ (m)</label><output id="oEkR"></output><input type="range" id="ekR" min="0.02" max="0.6" step="0.01" value="0.1"></div>
+        <div class="ctl"><label for="ekP">랜드마크 관측 간격 (s)</label><output id="oEkP"></output><input type="range" id="ekP" min="0.5" max="15" step="0.5" value="2"></div>
+      </div>
+      <div class="row" style="margin-bottom:8px"><span class="seg" id="ekUpd" role="group" aria-label="보정"><button type="button" data-v="1" aria-pressed="true">랜드마크 보정 켬</button><button type="button" data-v="0" aria-pressed="false">끔 (예측만)</button></span><button class="btn" type="button" id="ekSeed">다른 잡음으로 다시</button></div>
+      <svg class="plot" id="ekSvg" viewBox="0 0 600 400" role="img" aria-label="실제 경로, 오도메트리만 쓴 경로, EKF 추정 경로와 불확실성 타원"></svg>
+      <div class="legend"><span><i style="background:var(--ink)"></i>실제 경로</span><span><i style="background:var(--signal)"></i>오도메트리만</span><span><i style="background:var(--accent)"></i>EKF 추정과 3σ 타원</span><span><i style="background:var(--ok)"></i>랜드마크</span></div>
+      <div class="readout"><div><small>오도메트리만: 마지막 위치 오차</small><b id="ekEo">—</b></div><div><small>EKF: 마지막 위치 오차</small><b id="ekEe">—</b></div><div><small>EKF: 60초 평균 오차</small><b id="ekEm">—</b></div><div><small>EKF가 믿는 σ (마지막)</small><b id="ekSig">—</b></div></div>
+      <div class="status g" id="ekNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>네 가지를 해 보세요. ① 보정을 끄면 EKF는 오도메트리와 같은 길을 가고 타원만 계속 커집니다. 예측만으로는 불확실성이 줄지 않습니다. ② 보정을 켜고 관측 간격을 늘려 보세요. 타원이 관측 사이에 부풀었다가 관측 순간 줄어드는 톱니가 보입니다. ③ 거리 측정 잡음을 키우면 한 번의 관측이 고치는 양이 줄어듭니다(<var>K</var>가 작아짐). ④ 방향 편향을 2°/s로 올려도 EKF는 버팁니다. 다만 "EKF가 믿는 σ"보다 실제 오차가 훨씬 크다면 필터가 자기 오차를 과소평가하고 있는 것입니다. 편향은 필터가 가정하는 "평균 0인 잡음"이 아니기 때문이며, <var>Q</var>를 키우거나 편향 자체를 상태에 넣어 추정해야 합니다.</p>
+
+  <py file="estimation.py" check>
+import numpy as np
+
+def wrap(a):
+    return np.arctan2(np.sin(a), np.cos(a))
+
+# ---------- complementary filter: pitch from a biased gyro and a noisy accelerometer ----------
+rng = np.random.default_rng(1)
+dt, tau = 0.01, 0.5
+alpha = tau / (tau + dt)
+t = np.arange(0, 60, dt)
+true_pitch = np.radians(10) * np.sin(2 * np.pi * 0.2 * t)
+gyro = np.gradient(true_pitch, dt) + np.radians(0.5) + rng.normal(0, np.radians(0.2), t.size)   # bias 0.5 deg/s
+g = 9.81
+acc_x = -g * np.sin(true_pitch) + rng.normal(0, 0.8, t.size)        # vibration: 0.8 m/s^2 noise
+acc_z = g * np.cos(true_pitch) + rng.normal(0, 0.8, t.size)
+pitch_acc = np.arctan2(-acc_x, acc_z)
+
+est_gyro, est_cf = np.zeros(t.size), np.zeros(t.size)
+for k in range(1, t.size):
+    est_gyro[k] = est_gyro[k - 1] + gyro[k] * dt
+    est_cf[k] = alpha * (est_cf[k - 1] + gyro[k] * dt) + (1 - alpha) * pitch_acc[k]
+rms = lambda e: np.degrees(np.sqrt(np.mean(e**2)))
+print("alpha = %.4f" % alpha)
+print("pitch RMS error: gyro only %.2f deg, accel only %.2f deg, complementary %.2f deg"
+      % (rms(est_gyro - true_pitch), rms(pitch_acc - true_pitch), rms(est_cf - true_pitch)))
+
+# ---------- EKF for a planar robot ----------
+def f(x, d, dth):
+    thm = x[2] + dth / 2
+    return np.array([x[0] + d * np.cos(thm), x[1] + d * np.sin(thm), wrap(x[2] + dth)])
+
+def F_jac(x, d, dth):
+    thm = x[2] + dth / 2
+    return np.array([[1, 0, -d * np.sin(thm)], [0, 1, d * np.cos(thm)], [0, 0, 1.0]])
+
+def h(x, lm):
+    dx, dy = lm[0] - x[0], lm[1] - x[1]
+    return np.array([np.hypot(dx, dy), wrap(np.arctan2(dy, dx) - x[2])])
+
+def H_jac(x, lm):
+    dx, dy = lm[0] - x[0], lm[1] - x[1]
+    r2 = dx * dx + dy * dy; r = np.sqrt(r2)
+    return np.array([[-dx / r, -dy / r, 0.0], [dy / r2, -dx / r2, -1.0]])
+
+def ekf_predict(x, P, d, dth, Q):
+    Fk = F_jac(x, d, dth)
+    return f(x, d, dth), Fk @ P @ Fk.T + Q
+
+def ekf_update(x, P, z, lm, R):
+    Hk = H_jac(x, lm)
+    nu = z - h(x, lm); nu[1] = wrap(nu[1])                # innovation, angle wrapped
+    S = Hk @ P @ Hk.T + R
+    K = P @ Hk.T @ np.linalg.inv(S)
+    x = x + K @ nu; x[2] = wrap(x[2])
+    return x, (np.eye(3) - K @ Hk) @ P
+
+# Always test hand-written Jacobians against finite differences (chapter 7)
+x0, lm0, eps = np.array([1.0, 2.0, 0.3]), np.array([4.0, 3.0]), 1e-6
+num_H = np.column_stack([(h(x0 + eps * e, lm0) - h(x0 - eps * e, lm0)) / (2 * eps) for e in np.eye(3)])
+num_F = np.column_stack([(f(x0 + eps * e, 0.5, 0.1) - f(x0 - eps * e, 0.5, 0.1)) / (2 * eps) for e in np.eye(3)])
+print("Jacobians match finite differences:", np.allclose(num_H, H_jac(x0, lm0), atol=1e-6),
+      np.allclose(num_F, F_jac(x0, 0.5, 0.1), atol=1e-6))
+
+# The worked example: heading uncertainty leaks into sideways uncertainty
+P = np.diag([0.01, 0.01, 0.0003]); x = np.zeros(3)
+for _ in range(10):
+    x, P = ekf_predict(x, P, 1.0, 0.0, np.zeros((3, 3)))
+print("after 10 m straight: sigma_x = %.3f m, sigma_y = %.3f m" % (np.sqrt(P[0, 0]), np.sqrt(P[1, 1])))
+
+# Drive a circle for 60 s: dead reckoning vs EKF with range-bearing landmark fixes every 2 s
+landmarks = np.array([[4.0, 4.0], [-4.0, 4.0], [0.0, -5.0]])
+Q = np.diag([0.002**2, 0.002**2, np.radians(0.3)**2])
+R = np.diag([0.1**2, np.radians(2.0)**2])
+truth, dead = np.array([2.5, 0.0, np.pi / 2]), np.array([2.5, 0.0, np.pi / 2])
+est, P = dead.copy(), np.diag([0.01, 0.01, 0.001])
+for k in range(600):                                       # dt = 0.1 s, v = 0.5 m/s, omega = 0.2 rad/s
+    d, dth = 0.05, 0.02
+    truth = f(truth, d, dth)
+    d_meas = d * 1.02 + rng.normal(0, 0.002)               # 2 % scale error
+    dth_meas = dth + np.radians(0.06) + rng.normal(0, np.radians(0.1))   # 0.6 deg/s heading bias
+    dead = f(dead, d_meas, dth_meas)
+    est, P = ekf_predict(est, P, d_meas, dth_meas, Q)
+    if k % 20 == 19:
+        lm = landmarks[np.argmin(np.linalg.norm(landmarks - truth[:2], axis=1))]
+        z = h(truth, lm) + rng.normal(0, [0.1, np.radians(2.0)])
+        est, P = ekf_update(est, P, z, lm, R)
+print("after 60 s: dead-reckoning error %.2f m, EKF error %.2f m (EKF sigma %.2f m)"
+      % (np.linalg.norm(dead[:2] - truth[:2]), np.linalg.norm(est[:2] - truth[:2]), np.sqrt(P[0, 0] + P[1, 1])))
+  </py>
+
+  <h3>실제 로봇의 추정기는 이 구조를 층층이 쌓은 것이다</h3>
+  <p>이 장의 EKF는 실제 시스템의 축소판입니다. 현장에서 만나는 구성요소를 이 장의 낱말로 읽어 보면 이렇습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>구성요소</th><th>하는 일</th><th>이 장의 낱말로</th><th>내는 변환(4장)</th></tr></thead>
+    <tbody>
+      <tr><td><code>robot_localization</code> (EKF)</td><td>바퀴 오도메트리 + IMU 융합</td><td>예측 위주. 방향은 자이로가, 이동은 엔코더가</td><td><code>odom → base_link</code></td></tr>
+      <tr><td>AMCL</td><td>라이다 스캔을 지도와 맞춰 위치 추정</td><td>보정. 가우시안 하나 대신 수천 개의 가설(파티클)로 분포를 표현</td><td><code>map → odom</code></td></tr>
+      <tr><td>SLAM (slam_toolbox, Cartographer 등)</td><td>지도가 없을 때 지도와 위치를 함께 추정</td><td>랜드마크 위치까지 상태에 넣은 것. 같은 곳에 다시 오면(루프 폐합) 쌓인 드리프트를 한꺼번에 편다</td><td><code>map → odom</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>파티클 필터를 쓰는 이유는 가우시안 하나(평균과 타원)로는 "복도의 이쪽 끝이거나 저쪽 끝"처럼 봉우리가 여럿인 상황을 표현할 수 없기 때문입니다. 원리(예측으로 퍼뜨리고 관측으로 좁힌다)는 같습니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>혁신의 각도를 감싸지 않는다.</strong> 측정 방위 179°, 예상 방위 −179°이면 차이는 −2°인데, 감싸지 않으면 358°가 되어 추정이 한 번에 날아갑니다.</li>
+      <li><strong><var>Q</var>와 <var>R</var>을 아무 숫자로 둔다.</strong> 이 두 값이 필터의 성격을 전부 정합니다. <var>R</var>은 센서를 가만히 두고 잰 값의 분산에서, <var>Q</var>는 알려진 경로를 달린 뒤의 오도메트리 오차에서 시작해 조정합니다. <var>Q</var>가 너무 작으면 필터가 자기 예측을 과신해 측정을 무시합니다.</li>
+      <li><strong>튀는 측정을 그대로 넣는다.</strong> 반사, 오인식, 다중 경로로 엉뚱한 값이 들어옵니다. 혁신이 예상 분산 <var>S</var>에 비해 터무니없이 크면(예: 3σ 밖) 그 측정을 버립니다.</li>
+      <li><strong>타임스탬프를 무시한다.</strong> 라이다 처리에 100 ms가 걸렸다면 그 측정은 100 ms 전의 자세에 대한 것입니다(4장). 현재 자세에 그대로 적용하면 로봇 속도 × 지연만큼 틀립니다.</li>
+      <li><strong>같은 정보를 두 번 넣는다.</strong> 바퀴 오도메트리를 이미 융합한 결과와 원래의 바퀴 오도메트리를 함께 넣으면 필터가 근거 없이 확신하게 됩니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 12-1</b><span>IMU를 200 Hz로 읽습니다. 상보 필터의 시정수를 1초로 하려면 <var>α</var>는? 자이로 바이어스가 0.3°/s일 때 남는 기울기 오차의 어림값은?</span></summary>
+      <div class="sol"><p><var>dt</var> = 0.005 s. <var>α</var> = 1/(1 + 0.005) = <span class="ans">0.995</span>. 남는 오차 ≈ 바이어스 × 시정수 = 0.3 × 1 = <span class="ans">0.3°</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 12-2</b><span>1차원 감각 확인: 추정의 분산이 <var>P</var> = 0.04 m²(σ = 0.2 m), 센서의 분산이 <var>R</var> = 0.01 m²(σ = 0.1 m)입니다. 칼만 이득과 보정 뒤의 σ는? 추정이 3.0 m, 측정이 3.5 m이면 보정 뒤 추정은?</span></summary>
+      <div class="sol"><p><var>K</var> = 0.04/(0.04 + 0.01) = <span class="ans">0.8</span>. 센서가 더 정확하므로 측정 쪽으로 80% 갑니다. 추정 = 3.0 + 0.8 × 0.5 = <span class="ans">3.4 m</span>.</p><p>보정 뒤 분산 = (1 − 0.8) × 0.04 = 0.008 → σ = <span class="ans">0.089 m</span>. 둘 중 더 정확한 쪽(0.1 m)보다도 작아집니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 12-3</b><span>본문 예제 2의 로봇이 20 m를 직진하면 <var>σ</var><sub>y</sub>는? 처음의 방향 불확실성이 0.5°였다면?</span></summary>
+      <div class="sol"><p><var>P</var><sub>yy</sub> = 0.01 + 20² × 0.0003 = 0.13 → <var>σ</var><sub>y</sub> = <span class="ans">0.36 m</span>.</p><p>0.5° = 0.00873 rad, 분산 7.6 × 10<sup>−5</sup>. <var>P</var><sub>yy</sub> = 0.01 + 400 × 7.6 × 10<sup>−5</sup> = 0.0405 → <span class="ans">0.20 m</span>. 방향을 두 배 정확히 알면 먼 거리에서의 옆 방향 불확실성이 거의 절반이 됩니다. 좋은 자이로가 값어치를 하는 이유입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 12-4</b><span>로봇의 추정 자세가 (0, 0, 0°)이고 랜드마크가 (3, 4)에 있습니다. 예상되는 거리와 방위는? 실제 측정이 (5.2 m, 50°)였다면 혁신은? 이 혁신은 로봇이 어느 쪽으로 틀려 있다는 단서인가요?</span></summary>
+      <div class="sol"><p>예상 거리 √(9 + 16) = <span class="ans">5 m</span>, 예상 방위 atan2(4, 3) − 0 = <span class="ans">53.1°</span>.</p><p>혁신 = (5.2 − 5, 50° − 53.1°) = <span class="ans">(+0.2 m, −3.1°)</span>. 랜드마크가 예상보다 멀리, 그리고 예상보다 오른쪽에 보입니다. 로봇이 실제로는 랜드마크에서 조금 더 멀리 있거나, 생각보다 왼쪽으로 돌아가 있다는 단서입니다. 어느 쪽인지를 <var>P</var>와 <var>H</var>로 나눠 맡기는 것이 칼만 이득입니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>몸의 움직임을 재는 센서는 빠르지만 드리프트, 바깥을 보는 센서는 드리프트가 없지만 느리고 튄다. 섞으면 장점만 남는다.</li>
+      <li>상보 필터: <var>α</var> = <var>τ</var>/(<var>τ</var> + <var>dt</var>). 빠른 변화는 자이로, 느린 추세는 가속도계.</li>
+      <li>EKF 예측: 오도메트리로 평균을 옮기고 <var>P</var> ← <var>F</var><var>P</var><var>F</var><sup>T</sup> + <var>Q</var>. 방향 불확실성이 위치로 번진다.</li>
+      <li>EKF 보정: <var>K</var> = <var>P</var><var>H</var><sup>T</sup>(<var>H</var><var>P</var><var>H</var><sup>T</sup> + <var>R</var>)<sup>−1</sup>. 1차원 칼만 필터와 같은 모양. 각도 혁신은 감싼다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>자이로와 가속도계의 오차 성격은 어떻게 반대인가?</li>
+      <li><var>F</var>의 셋째 열은 무엇을 말하는가?</li>
+      <li>거리와 방위 두 개만 쟀는데 <var>x</var>, <var>y</var>, <var>θ</var> 세 개가 모두 보정되는 까닭은?</li>
+      <li>오도메트리에 일정한 편향이 있으면 왜 필터가 자기 오차를 과소평가하는가?</li>
+    </ul>
+  </div>
+  <p>로봇이 자기 위치를, 불확실성과 함께, 추정할 수 있게 되었습니다. 남은 질문은 "그래서 어디로 어떻게 갈 것인가"입니다. 다음 장에서는 지도를 표현하고, 그 위에서 장애물을 피하는 경로를 찾고, 찾은 경로를 바퀴 명령으로 바꿔 따라가는 법을 배웁니다.</p>
+
+  <div class="quiz" data-quiz="ch12"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch12" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

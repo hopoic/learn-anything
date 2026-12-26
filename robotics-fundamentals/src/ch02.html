@@ -1,0 +1,228 @@
+<!-- ============ CH2 ============ -->
+<section class="chapter col" id="ch2">
+  <div class="eyebrow">Part I · 로봇을 기술하는 언어 — 2장</div>
+  <h2>평면 위의 자세와 좌표 변환</h2>
+  <p class="goal">이 장을 마치면: 평면 위 로봇의 자세 (<var>x</var>, <var>y</var>, <var>θ</var>)를 3×3 변환 행렬로 쓰고 읽을 수 있고, 한 좌표계에서 잰 점을 다른 좌표계로 옮길 수 있으며, 변환의 합성·역·상대 자세를 첨자 규칙만으로 틀리지 않고 계산할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>sin·cos와 단위원(<a href="../math-for-engineers/#ch4">수학 교본 4장</a>), 행렬 × 벡터와 행렬 곱(<a href="../math-for-engineers/#ch9">9장</a>). 9장 끝에서 맛본 동차 좌표를 여기서 제대로 다룹니다.</p>
+
+  <h3>자세는 "물체에 붙인 좌표계가 어디에 어떻게 놓였나"다</h3>
+  <p>로봇공학에서 물체의 위치와 방향을 말하는 방법은 하나입니다. <strong>물체에 좌표계를 하나 붙이고, 그 좌표계가 기준 좌표계에서 어디에 어느 방향으로 놓였는지를 말합니다.</strong> 좌표계를 <strong>프레임</strong>(frame)이라 부르고, 이 책에서는 중괄호로 {w}(world, 세계), {b}(body, 로봇 몸체)처럼 씁니다. 1장의 규약대로 {b}의 <var>x</var>축은 로봇의 앞, <var>y</var>축은 왼쪽입니다.</p>
+  <p>평면에서 {b}가 {w} 안에 놓인 모양은 숫자 세 개로 정해집니다. {b}의 원점이 {w}에서 어디인지 (<var>x</var>, <var>y</var>), 그리고 {b}의 <var>x</var>축이 {w}의 <var>x</var>축에서 반시계로 몇 라디안 돌아갔는지 <var>θ</var>. 이 세 숫자의 묶음이 <strong>자세</strong>(pose)입니다.</p>
+  <figure class="fig">
+    <svg viewBox="0 0 560 300" role="img" aria-label="세계 좌표계 안에 놓인 로봇 좌표계와 한 점을 두 좌표계에서 읽는 모습">
+      <path class="sv-ln" d="M80 260H500" marker-end="url(#arw)"/><path class="sv-ln" d="M80 260V30" marker-end="url(#arw)"/>
+      <text class="sv-m" x="506" y="264">x_w</text><text class="sv-m" x="70" y="24">y_w</text><text class="sv-t" x="56" y="280">{w}</text>
+      <path class="sv-ln" d="M80 260L260 170" stroke-dasharray="4 4"/><text class="sv-m" x="150" y="236">p_wb = (x, y)</text>
+      <path class="sv-ac" d="M260 170L338 125" marker-end="url(#arwa)"/><path class="sv-ac" d="M260 170L215 92" marker-end="url(#arwa)"/>
+      <text class="sv-m" x="344" y="128" style="fill:var(--accent)">x_b (앞)</text><text class="sv-m" x="176" y="88" style="fill:var(--accent)">y_b (왼쪽)</text><text class="sv-t" x="252" y="192">{b}</text>
+      <path class="sv-ln" d="M260 170H330" stroke-dasharray="2 4"/><path class="sv-ac" d="M310 170A50 50 0 0 0 303.3 145"/><text class="sv-m" x="316" y="160">θ</text>
+      <path class="sv-s" d="M260 170L363.9 110L333.9 58" stroke-dasharray="5 4"/>
+      <circle cx="333.9" cy="58" r="5" style="fill:var(--signal)"/><text class="sv-t" x="344" y="56">p</text>
+      <text class="sv-m" x="372" y="96" style="fill:var(--signal)">{b}에서 읽으면 (2, 1)</text>
+      <text class="sv-m" x="372" y="40" style="fill:var(--signal)">{w}에서 읽으면 (4.23, 3.37)</text>
+    </svg>
+    <figcaption>그림 2-1. 같은 점 <var>p</var>가 좌표계에 따라 다른 숫자로 읽힙니다. 로봇 자세는 (3, 1.5, 30°). 점은 하나, 숫자는 "누가 읽느냐"에 따라 달라집니다.</figcaption>
+  </figure>
+  <p>여기서 이 책 전체를 관통하는 생각이 나옵니다. <strong>점은 세상에 하나 있고, 좌표는 그 점을 어느 프레임에서 읽었는지에 따라 달라지는 숫자입니다.</strong> 라이다는 장애물을 라이다 프레임에서 읽고, 지도는 세계 프레임으로 그려져 있습니다. 로봇 소프트웨어의 절반은 이 숫자들을 한 프레임에서 다른 프레임으로 옮기는 일입니다. 그래서 좌표에는 항상 "어느 프레임 기준인지"를 아래첨자로 붙입니다. <var><b>p</b></var><sub>b</sub>는 {b}에서 읽은 좌표, <var><b>p</b></var><sub>w</sub>는 {w}에서 읽은 좌표입니다.</p>
+
+  <h3>회전 행렬의 열은 "몸체 축을 세계에서 본 방향"이다</h3>
+  <p>먼저 방향만 생각합니다. {b}가 {w}에 대해 <var>θ</var>만큼 돌아가 있을 때, {b}의 <var>x</var>축 방향 단위 벡터를 {w}에서 읽으면 단위원 위의 점 (cos <var>θ</var>, sin <var>θ</var>)입니다. <var>y</var>축은 거기서 90° 더 돈 (−sin <var>θ</var>, cos <var>θ</var>)입니다. 이 둘을 열로 세운 것이 <strong>회전 행렬</strong>입니다.</p>
+  <div class="eq"><var>R</var><sub>wb</sub> = <span class="mx c2"><span>cos <var>θ</var></span><span>−sin <var>θ</var></span><span>sin <var>θ</var></span><span>cos <var>θ</var></span></span> <small>첫째 열 = {b}의 <var>x</var>축을 {w}에서 본 것, 둘째 열 = {b}의 <var>y</var>축을 {w}에서 본 것</small></div>
+  <p>{b}에서 읽은 좌표 (<var>p</var><sub>x</sub>, <var>p</var><sub>y</sub>)는 "몸체 <var>x</var>축 방향으로 <var>p</var><sub>x</sub>, 몸체 <var>y</var>축 방향으로 <var>p</var><sub>y</sub>만큼 가라"는 뜻입니다. 그 두 축이 세계에서 어느 방향인지가 <var>R</var><sub>wb</sub>의 두 열이므로, <var>R</var><sub>wb</sub><var><b>p</b></var><sub>b</sub>는 같은 화살표를 세계의 축 방향으로 다시 읽은 것입니다. 외울 필요가 없습니다. 열의 뜻만 기억하면 행렬은 그 자리에서 다시 만들 수 있습니다.</p>
+  <p>회전 행렬에는 계산을 아주 편하게 해 주는 성질이 있습니다.</p>
+  <ul>
+    <li><strong>두 열은 길이가 1이고 서로 수직</strong>입니다(좌표축이니까). 이런 행렬을 직교 행렬이라 합니다.</li>
+    <li>그래서 <strong>역행렬이 전치</strong>(행과 열을 바꾼 것)입니다: <var>R</var><sup>−1</sup> = <var>R</var><sup>T</sup>. 역행렬을 "계산"할 필요가 없습니다. 반대 방향 변환 <var>R</var><sub>bw</sub> = <var>R</var><sub>wb</sub><sup>T</sup>.</li>
+    <li>행렬식은 +1입니다. 넓이도 모양도 바꾸지 않고, 뒤집지도 않습니다.</li>
+    <li>평면에서는 회전끼리의 곱이 각도의 덧셈입니다: <var>R</var>(<var>α</var>) <var>R</var>(<var>β</var>) = <var>R</var>(<var>α</var> + <var>β</var>). 3차원에서는 이 성질이 깨집니다(3장).</li>
+  </ul>
+
+  <h3>회전과 이동을 3×3 행렬 하나에 담는다</h3>
+  <p>{b}의 원점이 {w}의 (<var>x</var>, <var>y</var>)에 있으면, 점의 좌표는 "돌린 다음 원점 위치를 더한다"로 바뀝니다.</p>
+  <div class="eq"><var><b>p</b></var><sub>w</sub> = <var>R</var><sub>wb</sub> <var><b>p</b></var><sub>b</sub> + <var><b>t</b></var><sub>wb</sub> <small><var><b>t</b></var><sub>wb</sub> = (<var>x</var>, <var>y</var>): {b}의 원점을 {w}에서 읽은 것</small></div>
+  <p>곱셈과 덧셈이 섞여 있으면 변환을 여러 번 이어 붙일 때 식이 지저분해집니다. 좌표 끝에 1을 하나 붙여(<strong>동차 좌표</strong>) 3×3 행렬 하나의 곱셈으로 만듭니다.</p>
+  <div class="eq"><span class="mx c1"><span><var>p</var><sub>w,x</sub></span><span><var>p</var><sub>w,y</sub></span><span>1</span></span> = <span class="mx c3"><span>cos <var>θ</var></span><span>−sin <var>θ</var></span><var>x</var><span>sin <var>θ</var></span><span>cos <var>θ</var></span><var>y</var><span>0</span><span>0</span><span>1</span></span> <span class="mx c1"><span><var>p</var><sub>b,x</sub></span><span><var>p</var><sub>b,y</sub></span><span>1</span></span> &nbsp;⇔&nbsp; <var><b>p</b></var><sub>w</sub> = <var>T</var><sub>wb</sub> <var><b>p</b></var><sub>b</sub></div>
+  <div class="say"><b>읽는 법</b> <var>T</var><sub>wb</sub>는 두 가지로 읽힌다. ① {w}에서 본 {b}의 자세. ② {b} 좌표를 {w} 좌표로 바꾸는 기계. 둘은 같은 행렬이다.</div>
+  <p>이런 행렬 전체의 모임을 SE(2)라고 부릅니다(Special Euclidean group, 평면 강체 운동). 논문과 라이브러리 문서에 자주 나오는 이름이니 눈에 익혀 두세요. 회전 행렬만의 모임은 SO(2)입니다.</p>
+
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 라이다가 본 점을 지도에 찍기</span>
+    <p>로봇이 지도에서 (2, 1)에 있고 +<var>y</var> 방향(θ = 90°)을 보고 있습니다. 라이다는 로봇 중심에서 앞으로 0.2 m에 같은 방향으로 달려 있습니다. 라이다가 "앞 1.0 m, 왼쪽 0.5 m"에서 장애물을 봤습니다. 지도에서 어디일까요?</p>
+    <ol>
+      <li><strong>라이다 → 몸체.</strong> 라이다는 돌아가 있지 않으므로 이동만 더합니다: <var><b>p</b></var><sub>b</sub> = (1.0 + 0.2, 0.5) = (1.2, 0.5).</li>
+      <li><strong>몸체 → 세계, 회전.</strong> θ = 90°이면 cos = 0, sin = 1이므로 <var>R</var> = [[0, −1], [1, 0]]. <var>R</var><var><b>p</b></var><sub>b</sub> = (0 × 1.2 − 1 × 0.5, 1 × 1.2 + 0 × 0.5) = (−0.5, 1.2).</li>
+      <li><strong>이동 더하기.</strong> (−0.5 + 2, 1.2 + 1) = <strong>(1.5, 2.2)</strong>.</li>
+      <li><strong>상식으로 점검.</strong> 로봇이 +<var>y</var>를 보고 있으니 "앞 1.2 m"는 지도에서 위로 1.2, "왼쪽 0.5 m"는 지도에서 −<var>x</var> 쪽으로 0.5. (2 − 0.5, 1 + 1.2) = (1.5, 2.2). 맞습니다.</li>
+    </ol>
+    <p>4번 같은 점검을 습관으로 만드세요. 0°, 90°, 180°처럼 머리로 그려지는 각도를 넣어 부호를 확인하는 것이 좌표 변환 버그를 잡는 가장 빠른 방법입니다.</p>
+  </div>
+
+  <div class="bench" id="se2Bench">
+    <header><b>실습 벤치 2-A · 프레임 변환기</b><span>SE(2)</span></header>
+    <div class="body">
+      <div class="ctls">
+        <div class="ctl"><label for="s2X">로봇 위치 x (m)</label><output id="oS2X"></output><input type="range" id="s2X" min="0" max="6" step="0.1" value="2"></div>
+        <div class="ctl"><label for="s2Y">로봇 위치 y (m)</label><output id="oS2Y"></output><input type="range" id="s2Y" min="0" max="4" step="0.1" value="1"></div>
+        <div class="ctl"><label for="s2Th">로봇 방향 θ (°)</label><output id="oS2Th"></output><input type="range" id="s2Th" min="-180" max="180" step="5" value="30"></div>
+        <div class="ctl"><label for="s2Px">점: 로봇 기준 앞으로 (m)</label><output id="oS2Px"></output><input type="range" id="s2Px" min="-1" max="3" step="0.1" value="2"></div>
+        <div class="ctl"><label for="s2Py">점: 로봇 기준 왼쪽으로 (m)</label><output id="oS2Py"></output><input type="range" id="s2Py" min="-2" max="2" step="0.1" value="1"></div>
+      </div>
+      <svg class="plot" id="s2Svg" viewBox="0 0 600 400" role="img" aria-label="세계 좌표계, 로봇 좌표계, 로봇이 본 점과 고정된 랜드마크"></svg>
+      <div class="legend"><span><i style="background:var(--accent)"></i>로봇 프레임 {b}</span><span><i style="background:var(--signal)"></i>로봇이 본 점 p</span><span><i style="background:var(--ok)"></i>지도에 고정된 랜드마크 (5, 3)</span></div>
+      <div class="matbox" id="s2Mat"></div>
+      <div class="readout"><div><small>p를 세계에서 읽으면 (T_wb · p_b)</small><b id="s2Pw">—</b></div><div><small>랜드마크를 로봇에서 읽으면 (T_wb⁻¹ · p_w)</small><b id="s2Lm">—</b></div></div>
+      <div class="status g" id="s2Note" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>θ만 움직여 보세요. 로봇이 본 점(주황)은 로봇과 함께 돌지만 로봇 기준 좌표는 그대로이고 세계 좌표만 바뀝니다. 반대로 랜드마크(초록)는 지도에 그대로 있는데 로봇에서 읽은 좌표가 바뀝니다. 로봇이 왼쪽으로 돌면 세상은 로봇이 보기에 오른쪽으로 돕니다. 이것이 역변환입니다.</p>
+
+  <h3>첨자가 맞물리면 곱할 수 있다: 합성, 역, 상대 자세</h3>
+  <p>변환을 이어 붙이는 규칙은 첨자를 보면 됩니다. <strong>안쪽 첨자가 같으면 상쇄</strong>됩니다.</p>
+  <div class="eq"><var>T</var><sub>w<u>b</u></sub> <var>T</var><sub><u>b</u>c</sub> = <var>T</var><sub>wc</sub> &nbsp;&nbsp;·&nbsp;&nbsp; <var>T</var><sub>w<u>b</u></sub> <var><b>p</b></var><sub><u>b</u></sub> = <var><b>p</b></var><sub>w</sub> &nbsp;&nbsp;·&nbsp;&nbsp; (<var>T</var><sub>wb</sub>)<sup>−1</sup> = <var>T</var><sub>bw</sub></div>
+  <p>세 가지 연산을 닫힌 식으로 적어 둡니다. 행렬을 직접 곱해 보면 나오는 결과이고, 실제 코드는 행렬 대신 이 식을 그대로 쓰는 경우가 많습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>연산</th><th>식 (자세를 (<var>x</var>, <var>y</var>, <var>θ</var>)로 쓸 때)</th><th>쓰임</th></tr></thead>
+    <tbody>
+      <tr><td>합성 <var>T</var><sub>1</sub><var>T</var><sub>2</sub></td><td>(<var>x</var><sub>1</sub> + <var>x</var><sub>2</sub> cos <var>θ</var><sub>1</sub> − <var>y</var><sub>2</sub> sin <var>θ</var><sub>1</sub>, &nbsp;<var>y</var><sub>1</sub> + <var>x</var><sub>2</sub> sin <var>θ</var><sub>1</sub> + <var>y</var><sub>2</sub> cos <var>θ</var><sub>1</sub>, &nbsp;<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>)</td><td>자세 1에서 "거기 기준으로" 자세 2만큼 더 움직인 결과. 오도메트리(8장)</td></tr>
+      <tr><td>역 <var>T</var><sup>−1</sup></td><td>(−<var>x</var> cos <var>θ</var> − <var>y</var> sin <var>θ</var>, &nbsp;<var>x</var> sin <var>θ</var> − <var>y</var> cos <var>θ</var>, &nbsp;−<var>θ</var>)</td><td>세계 → 로봇. 지도 위 목표를 로봇 기준으로</td></tr>
+      <tr><td>상대 자세 <var>T</var><sub>ab</sub> = <var>T</var><sub>wa</sub><sup>−1</sup><var>T</var><sub>wb</sub></td><td>위치: <var>R</var><sub>wa</sub><sup>T</sup>(<var><b>t</b></var><sub>wb</sub> − <var><b>t</b></var><sub>wa</sub>), 각도: <var>θ</var><sub>b</sub> − <var>θ</var><sub>a</sub></td><td>"a가 본 b". 다른 로봇, 목표점, 도킹 스테이션</td></tr>
+    </tbody>
+  </table></div>
+  <p>역변환의 이동 부분이 단순히 (−<var>x</var>, −<var>y</var>)가 <strong>아니라는</strong> 점에 주의하세요. 행렬로 쓰면 <var>T</var><sup>−1</sup>의 회전 부분은 <var>R</var><sup>T</sup>, 이동 부분은 −<var>R</var><sup>T</sup><var><b>t</b></var>입니다. 세계에서 본 로봇의 위치를 로봇 자신의 축 방향으로 다시 읽어야 하기 때문입니다.</p>
+  <p>합성 순서의 뜻도 정리해 둡니다. <var>T</var><sub>wb</sub>의 <strong>오른쪽</strong>에 곱하면 "지금 로봇 자신의 프레임 기준으로" 더 움직이는 것이고, <strong>왼쪽</strong>에 곱하면 "세계 프레임 기준으로" 전체를 움직이는 것입니다. "앞으로 1 m"는 로봇 기준이므로 오른쪽에 곱합니다.</p>
+
+  <py file="se2.py" check>
+import numpy as np
+
+def se2(x, y, theta):
+    """Pose (x, y, theta[rad]) as a 3x3 homogeneous transform."""
+    c, s = np.cos(theta), np.sin(theta)
+    return np.array([[c, -s, x],
+                     [s,  c, y],
+                     [0,  0, 1.0]])
+
+def as_pose(T):
+    return np.array([T[0, 2], T[1, 2], np.degrees(np.arctan2(T[1, 0], T[0, 0]))])
+
+def inv(T):
+    """Closed-form inverse: no general matrix inversion needed."""
+    R, t = T[:2, :2], T[:2, 2]
+    Ti = np.eye(3)
+    Ti[:2, :2] = R.T
+    Ti[:2, 2] = -R.T @ t
+    return Ti
+
+T_world_base = se2(2.0, 1.0, np.radians(90))
+T_base_lidar = se2(0.2, 0.0, 0.0)
+p_lidar = np.array([1.0, 0.5, 1.0])                 # homogeneous point
+
+p_world = T_world_base @ T_base_lidar @ p_lidar     # subscripts chain: w<-b, b<-l, l
+print("obstacle in world:", np.round(p_world[:2], 3))
+
+# Relative pose: where is robot b as seen from robot a?
+T_wa, T_wb = se2(1, 0, np.radians(90)), se2(3, 2, np.radians(180))
+print("b seen from a    :", np.round(as_pose(inv(T_wa) @ T_wb), 3))
+
+# "Forward 1 m, then turn left 90 deg", four times: a closed square
+T, step = np.eye(3), se2(1.0, 0.0, np.radians(90))
+for i in range(4):
+    T = T @ step                                    # right-multiply: motion in the robot's own frame
+    print("after step", i + 1, ":", np.round(as_pose(T), 3) + 0.0)
+
+assert np.allclose(inv(T_wa) @ T_wa, np.eye(3))
+  </py>
+  <p>같은 것을 실제 로봇 코드에서 쓰는 모양으로 옮기면 이렇습니다. 행렬을 만들지 않고 숫자 세 개와 닫힌 식만 씁니다. 연산자 <code>*</code>를 합성으로 정의해 두면 식이 수학 표기와 똑같아집니다.</p>
+  <cpp file="pose2.cpp" check>
+#include <cmath>
+#include <cstdio>
+
+constexpr double kPi = 3.14159265358979323846;
+
+// Wrap an angle into (-pi, pi]
+double wrap(double a) { return std::atan2(std::sin(a), std::cos(a)); }
+
+struct Vec2 { double x, y; };
+
+struct Pose2 {
+    double x{0.0}, y{0.0}, theta{0.0};   // theta in radians
+
+    // Composition: T_ac = T_ab * T_bc
+    Pose2 operator*(const Pose2& o) const {
+        const double c = std::cos(theta), s = std::sin(theta);
+        return {x + c * o.x - s * o.y, y + s * o.x + c * o.y, wrap(theta + o.theta)};
+    }
+    // Transform a point: p_a = T_ab * p_b
+    Vec2 operator*(const Vec2& p) const {
+        const double c = std::cos(theta), s = std::sin(theta);
+        return {x + c * p.x - s * p.y, y + s * p.x + c * p.y};
+    }
+    Pose2 inverse() const {
+        const double c = std::cos(theta), s = std::sin(theta);
+        return {-c * x - s * y, s * x - c * y, wrap(-theta)};
+    }
+};
+
+int main() {
+    const Pose2 T_world_base{2.0, 1.0, kPi / 2};
+    const Pose2 T_base_lidar{0.2, 0.0, 0.0};
+    const Vec2 p_world = (T_world_base * T_base_lidar) * Vec2{1.0, 0.5};
+    std::printf("obstacle in world: (%.3f, %.3f)\n", p_world.x, p_world.y);
+
+    const Pose2 T_wa{1.0, 0.0, kPi / 2}, T_wb{3.0, 2.0, kPi};
+    const Pose2 T_ab = T_wa.inverse() * T_wb;
+    std::printf("b seen from a    : (%.3f, %.3f, %.1f deg)\n", T_ab.x, T_ab.y, T_ab.theta * 180.0 / kPi);
+    return 0;
+}
+  </cpp>
+
+  <h3>각도는 원 위에 산다: 감싸기와 빼기</h3>
+  <p>위치는 직선 위의 숫자라 그냥 더하고 빼면 되지만 각도는 원 위에 있습니다. 359°와 1°는 2° 차이인데, 그냥 빼면 358°가 나옵니다. 그래서 각도를 다룰 때는 두 가지를 지킵니다.</p>
+  <ul>
+    <li><strong>결과를 항상 (−π, π]로 감싼다.</strong> 가장 안전한 방법은 <code>atan2(sin(a), cos(a))</code>입니다. 어떤 값이 들어와도 한 번에 정리됩니다.</li>
+    <li><strong>각도의 차이는 빼고 나서 감싼다.</strong> 목표 방향과 현재 방향의 오차 = <code>wrap(target − current)</code>. 감싸지 않으면 로봇이 2°만 돌면 되는 상황에서 358°를 반대로 돕니다.</li>
+    <li><strong>각도의 평균은 그냥 평균 내지 않는다.</strong> 179°와 −179°의 평균은 0°가 아니라 180°입니다. sin과 cos을 따로 평균 낸 뒤 atan2로 되돌립니다. 필터와 추정기(12장)에서 반드시 만나는 문제입니다.</li>
+  </ul>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>변환의 방향을 이름에 적지 않는다.</strong> 변수 이름을 <code>T</code>나 <code>transform</code>으로 두면 반드시 한 번은 거꾸로 씁니다. <code>T_world_base</code>처럼 "어디에서 본 무엇"을 이름에 넣으면 <code>T_world_base * T_base_lidar</code>가 맞물리는지 눈으로 검사할 수 있습니다.</li>
+      <li><strong>역변환에서 부호만 바꾼다.</strong> (−<var>x</var>, −<var>y</var>, −<var>θ</var>)는 틀립니다. 이동 부분에 회전이 걸립니다.</li>
+      <li><strong>도와 라디안을 섞는다.</strong> <code>cos(90)</code>은 0이 아니라 −0.448입니다. 함수 경계에서 한 번만 변환하고 내부는 전부 라디안으로 통일합니다.</li>
+      <li><strong>"점을 돌린다"와 "좌표계를 돌린다"를 헷갈린다.</strong> 좌표계를 +θ 돌린 것을 그 좌표계에서 보면 점이 −θ 돈 것처럼 보입니다. 부호가 반대로 나온다면 십중팔구 이 혼동이며, 첨자를 적어 보면 풀립니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 2-1</b><span>프레임 {a}의 자세가 세계에서 (1, 2, 90°)입니다. {a}에서 읽은 점 (1, 0)은 세계에서 어디인가요? 계산 전에 그림으로 먼저 답을 예상해 보세요.</span></summary>
+      <div class="sol"><p>{a}의 <var>x</var>축은 세계의 +<var>y</var> 방향입니다. "{a} 기준 앞으로 1"은 세계에서 위로 1이므로 예상은 (1, 3).</p><p>계산: <var>R</var>(90°)(1, 0) = (0, 1), 이동을 더하면 (0 + 1, 1 + 2) = <span class="ans">(1, 3)</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 2-2</b><span>로봇 a는 세계에서 (1, 0, 90°), 로봇 b는 (3, 2, 180°)에 있습니다. a가 본 b의 자세 <var>T</var><sub>ab</sub>를 구하세요.</span></summary>
+      <div class="sol"><p>위치: <var>R</var><sub>wa</sub><sup>T</sup>(<var><b>t</b></var><sub>wb</sub> − <var><b>t</b></var><sub>wa</sub>) = <var>R</var>(−90°)(2, 2). <var>R</var>(−90°)는 (<var>x</var>, <var>y</var>)를 (<var>y</var>, −<var>x</var>)로 보내므로 (2, −2).</p><p>각도: 180° − 90° = 90°. 답은 <span class="ans">(2, −2, 90°)</span>.</p><p>해석: a는 +<var>y</var>를 보고 있습니다. b는 a보다 세계에서 위로 2(= a의 앞 2), 오른쪽으로 2(= a의 오른쪽, 즉 <var>y</var><sub>a</sub> = −2)에 있고, b가 보는 방향(세계의 −<var>x</var>)은 a에게는 왼쪽(+90°)입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 2-3</b><span>원점에서 0°를 보고 출발한 로봇이 "앞으로 1 m 간 뒤 제자리에서 왼쪽으로 90° 돈다"를 네 번 반복합니다. 매번의 자세를 합성 식으로 구하세요.</span></summary>
+      <div class="sol"><p>한 번의 움직임은 로봇 기준 자세 (1, 0, 90°)이고 오른쪽에 곱합니다.</p><p>1회: (1, 0, 90°). 2회: (1 + cos 90° × 1, 0 + sin 90° × 1, 180°) = (1, 1, 180°). 3회: (1 + cos 180°, 1 + sin 180°, 270°) = (0, 1, −90°). 4회: (0 + cos 270°, 1 + sin 270°, 360°) = <span class="ans">(0, 0, 0°)</span>.</p><p>한 변 1 m인 정사각형을 돌아 제자리로 왔습니다. 실제 로봇으로 이 실험을 하면 제자리로 오지 않습니다. 그 차이가 오도메트리 오차이고, 8장의 주제입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 2-4</b><span>로봇의 현재 방향이 170°, 목표 방향이 −170°입니다. 방향 오차는 몇 도이고 어느 쪽으로 돌아야 하나요?</span></summary>
+      <div class="sol"><p>−170° − 170° = −340°. (−180°, 180°]로 감싸면 −340° + 360° = <span class="ans">+20°</span>. 왼쪽(반시계)으로 20°만 돌면 됩니다. 감싸지 않으면 오른쪽으로 340°를 돌게 됩니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>자세 = 물체에 붙인 프레임이 기준 프레임에서 놓인 모양. 평면에서는 (<var>x</var>, <var>y</var>, <var>θ</var>).</li>
+      <li><var>T</var><sub>wb</sub>는 "w에서 본 b의 자세"이자 "b 좌표 → w 좌표 변환". 회전 행렬의 열은 b의 축을 w에서 본 방향.</li>
+      <li>첨자 규칙: <var>T</var><sub>wb</sub><var>T</var><sub>bc</sub> = <var>T</var><sub>wc</sub>, 역은 첨자 뒤집기, 상대 자세는 <var>T</var><sub>ab</sub> = <var>T</var><sub>wa</sub><sup>−1</sup><var>T</var><sub>wb</sub>.</li>
+      <li>오른쪽 곱은 자기 프레임 기준, 왼쪽 곱은 세계 프레임 기준. 각도는 빼고 나서 감싼다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>회전 행렬을 외우지 않고 30초 안에 다시 유도할 수 있는가? (열의 뜻에서 출발)</li>
+      <li><var>T</var><sub>wb</sub>의 역변환에서 이동 부분이 왜 −<var><b>t</b></var>가 아니라 −<var>R</var><sup>T</sup><var><b>t</b></var>인가?</li>
+      <li>"세계 기준으로 북쪽 1 m"와 "로봇 기준으로 앞 1 m"는 각각 어느 쪽에 곱하는가?</li>
+    </ul>
+  </div>
+  <p>평면에서는 방향이 숫자 하나였고 회전은 더하기만 하면 됐습니다. 다음 장에서 3차원으로 올라가면 방향을 나타내는 일 자체가 어려워집니다. 그 어려움의 정체와, 로봇 소프트웨어가 왜 쿼터니언이라는 낯선 네 숫자를 쓰는지를 봅니다.</p>
+
+  <div class="quiz" data-quiz="ch2"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch2" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

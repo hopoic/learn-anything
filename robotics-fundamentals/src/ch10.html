@@ -1,0 +1,289 @@
+<!-- ============ CH10 ============ -->
+<section class="chapter col" id="ch10">
+  <div class="eyebrow">Part III · 힘과 제어 — 10장</div>
+  <h2>피드백 제어와 PID</h2>
+  <p class="goal">이 장을 마치면: P·I·D 각 항이 물리적으로 무엇에 해당하는지 설명할 수 있고, 관성 <var>I</var>인 조인트에 대해 원하는 빠르기(<var>ω</var><sub>n</sub>)와 감쇠(<var>ζ</var>)로부터 <var>K</var><sub>p</sub>, <var>K</var><sub>d</sub>를 계산할 수 있으며, 중력에 의한 정상상태 오차·적분 와인드업·제어 주기 부족이 어떤 증상으로 나타나는지 알고 각각의 처방을 쓸 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>9장(1링크 팔의 운동 방정식), 지수 감쇠와 진동(<a href="../math-for-engineers/#ch7">수학 교본 7장</a>), 미분은 잡음을 키운다(<a href="../math-for-engineers/#ch5">5장</a>).</p>
+
+  <h3>피드백: 재고, 비교하고, 고친다</h3>
+  <p>9장의 식을 알고 있으니 "45°로 가려면 이만큼의 토크를 이만큼의 시간 동안 주면 된다"고 미리 계산해서 그대로 내보낼 수도 있습니다. 이것을 <strong>개루프</strong>(open-loop) 제어라고 합니다. 문제는 모델이 조금이라도 틀리면(짐의 무게, 마찰, 누가 팔을 건드림) 그 오차를 알 길이 없다는 것입니다.</p>
+  <p><strong>피드백</strong>(폐루프) 제어는 생각을 뒤집습니다. 결과를 계속 <strong>재서</strong>, 목표와 <strong>비교하고</strong>, 차이가 줄어드는 방향으로 명령을 <strong>고칩니다</strong>. 모델이 부정확해도, 예상 못 한 힘이 들어와도 오차가 생기는 순간 반응합니다.</p>
+  <figure class="fig">
+    <svg viewBox="0 0 720 250" role="img" aria-label="목표, 오차, 제어기, 로봇, 센서로 이루어진 피드백 루프와 피드포워드 경로">
+      <text class="sv-t" x="14" y="104">목표 r</text><path class="sv-ln" d="M64 100H116" marker-end="url(#arw)"/>
+      <circle cx="136" cy="100" r="16" class="sv-r0" style="stroke:var(--ink)"/><text class="sv-t" x="136" y="105" text-anchor="middle">Σ</text><text class="sv-m" x="112" y="90">+</text><text class="sv-m" x="122" y="134">−</text>
+      <path class="sv-ln" d="M152 100H206" marker-end="url(#arw)"/><text class="sv-m" x="180" y="92" text-anchor="middle">오차 e</text>
+      <rect class="sv-r2" x="210" y="70" width="130" height="60" rx="6"/><text class="sv-t" x="275" y="96" text-anchor="middle">피드백 제어기</text><text class="sv-m" x="275" y="116" text-anchor="middle">PID</text>
+      <path class="sv-ln" d="M340 100H396" marker-end="url(#arw)"/>
+      <circle cx="416" cy="100" r="16" class="sv-r0" style="stroke:var(--ink)"/><text class="sv-t" x="416" y="105" text-anchor="middle">Σ</text>
+      <path class="sv-ln" d="M432 100H486" marker-end="url(#arw)"/><text class="sv-m" x="460" y="92" text-anchor="middle">토크 τ</text>
+      <rect class="sv-r3" x="490" y="70" width="130" height="60" rx="6"/><text class="sv-t" x="555" y="96" text-anchor="middle">모터 + 로봇</text><text class="sv-m" x="555" y="116" text-anchor="middle">9장의 동역학</text>
+      <path class="sv-ln" d="M620 100H700" marker-end="url(#arw)"/><text class="sv-t" x="668" y="90" text-anchor="middle">각도 θ</text>
+      <path class="sv-ac" d="M656 100V200H404" marker-end="url(#arwa)"/><rect class="sv-r1" x="290" y="176" width="110" height="48" rx="6"/><text class="sv-t" x="345" y="205" text-anchor="middle">엔코더</text>
+      <path class="sv-ac" d="M290 200H136V120" marker-end="url(#arwa)"/><text class="sv-m" x="200" y="192" text-anchor="middle">측정값 y</text>
+      <rect class="sv-r1" x="350" y="10" width="132" height="40" rx="6"/><text class="sv-t" x="416" y="35" text-anchor="middle">피드포워드 g(θ)</text>
+      <path class="sv-s" d="M416 50V80" marker-end="url(#arws)"/><text class="sv-m" x="494" y="34" style="fill:var(--signal)">모델로 미리 아는 토크</text>
+      <text class="sv-m" x="546" y="158" text-anchor="end" style="fill:var(--bad)">외란: 짐, 마찰, 충돌</text><path d="M555 160V136" style="stroke:var(--bad);stroke-width:1.4" marker-end="url(#arw)"/>
+    </svg>
+    <figcaption>그림 10-1. 피드백 루프. 아래쪽 파란 경로가 "재서 되돌리는" 피드백, 위쪽 주황 경로가 모델로 미리 더해 주는 피드포워드입니다.</figcaption>
+  </figure>
+  <p>용어를 정리합니다. 목표값 <var>r</var>(reference, setpoint), 측정값 <var>y</var>, 오차 <var>e</var> = <var>r</var> − <var>y</var>, 제어기가 내는 명령 <var>u</var>(여기서는 토크 <var>τ</var>), 제어 대상(plant). 가장 널리 쓰이는 피드백 제어기가 오차의 현재·과거·미래를 각각 보는 세 항의 합, <strong>PID</strong>입니다.</p>
+  <div class="eq"><var>u</var>(<var>t</var>) = <var>K</var><sub>p</sub> <var>e</var>(<var>t</var>) + <var>K</var><sub>i</sub> <span class="big">∫</span> <var>e</var>(<var>t</var>) <var>dt</var> + <var>K</var><sub>d</sub> <span class="fr"><span><var>de</var>(<var>t</var>)</span><span><var>dt</var></span></span> <small>P: 지금의 오차에 비례 · I: 지금까지 쌓인 오차에 비례 · D: 오차가 변하는 빠르기에 비례</small></div>
+
+  <h3>P는 스프링, D는 댐퍼다</h3>
+  <p>중력이 없는 경우(수평면에서 도는 팔, 또는 중력을 따로 상쇄한 경우)부터 봅니다. 9장의 식에 P 제어 <var>τ</var> = <var>K</var><sub>p</sub>(<var>r</var> − <var>θ</var>)를 넣으면:</p>
+  <div class="eq"><var>I</var> <var class="ddt">θ</var> + <var>b</var> <var class="dt">θ</var> + <var>K</var><sub>p</sub> <var>θ</var> = <var>K</var><sub>p</sub> <var>r</var></div>
+  <p>이것은 <strong>질량–스프링–댐퍼</strong>의 식과 똑같습니다. P 제어기는 목표 각도에 한쪽 끝을 묶은 가상의 스프링이고, <var>K</var><sub>p</sub>는 스프링 상수입니다. 멀수록 세게 당깁니다. 스프링에 매단 추가 그렇듯, 목표에 도착했을 때 속도가 남아 있으면 지나쳤다가 되돌아오며 <strong>진동</strong>합니다. 마찰 <var>b</var>가 작으면 오래 흔들립니다.</p>
+  <p>흔들림을 잡으려면 속도에 비례해 반대로 미는 힘, 즉 댐퍼가 필요합니다. 그것이 D항입니다. 목표가 일정할 때 오차의 미분은 −<var class="dt">θ</var>이므로 D항은 −<var>K</var><sub>d</sub><var class="dt">θ</var>, 마찰 <var>b</var>에 <var>K</var><sub>d</sub>를 더한 것과 같습니다.</p>
+  <div class="eq"><var>I</var> <var class="ddt">θ</var> + (<var>b</var> + <var>K</var><sub>d</sub>) <var class="dt">θ</var> + <var>K</var><sub>p</sub> <var>θ</var> = <var>K</var><sub>p</sub> <var>r</var></div>
+  <p>이런 2차 시스템의 성격은 두 숫자로 요약됩니다.</p>
+  <div class="eq"><var>ω</var><sub>n</sub> = √<span class="rt"><var>K</var><sub>p</sub> / <var>I</var></span> &nbsp;(고유 진동수, rad/s) &nbsp;&nbsp;·&nbsp;&nbsp; <var>ζ</var> = <span class="fr"><span><var>b</var> + <var>K</var><sub>d</sub></span><span>2 √<span class="rt"><var>K</var><sub>p</sub> <var>I</var></span></span></span> &nbsp;(감쇠비)</div>
+  <div class="tbl"><table>
+    <thead><tr><th>감쇠비 <var>ζ</var></th><th>이름</th><th>응답</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>무감쇠</td><td><var>ω</var><sub>n</sub>으로 영원히 진동</td></tr>
+      <tr><td>0 &lt; <var>ζ</var> &lt; 1</td><td>부족 감쇠</td><td>목표를 지나쳤다가(오버슈트) 흔들리며 수렴. 오버슈트 = exp(−π<var>ζ</var>/√(1 − <var>ζ</var>²))</td></tr>
+      <tr><td>1</td><td>임계 감쇠</td><td>지나치지 않으면서 가장 빨리 도착</td></tr>
+      <tr><td>&gt; 1</td><td>과감쇠</td><td>지나치지 않지만 느릿하게 다가감</td></tr>
+    </tbody>
+  </table></div>
+  <p><var>ω</var><sub>n</sub>은 "얼마나 빨리 반응하는가"(클수록 빠름), <var>ζ</var>는 "얼마나 출렁이는가"를 정합니다. 목표에 다가가 그 근처에 머물기까지의 시간(정착 시간)은 대략 4/(<var>ζ</var><var>ω</var><sub>n</sub>)으로 어림합니다. 로봇 조인트는 벽이나 물체를 치면 안 되므로 보통 <var>ζ</var> = 0.7~1로 맞춥니다. 위 두 식을 뒤집으면 설계 공식이 됩니다.</p>
+  <div class="eq"><var>K</var><sub>p</sub> = <var>I</var> <var>ω</var><sub>n</sub>², &nbsp;&nbsp; <var>K</var><sub>d</sub> = 2 <var>ζ</var> <var>ω</var><sub>n</sub> <var>I</var> − <var>b</var></div>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 게인을 감이 아니라 계산으로</span>
+    <p>9장의 팔(<var>I</var> = 0.167 kg·m², 마찰은 작다고 보고 무시)을 <var>ω</var><sub>n</sub> = 10 rad/s, 임계 감쇠(<var>ζ</var> = 1)로 움직이고 싶습니다.</p>
+    <ol>
+      <li><var>K</var><sub>p</sub> = 0.167 × 10² = <strong>16.7 N·m/rad</strong>. 오차 1 rad(57°)에 16.7 N·m를 냅니다.</li>
+      <li><var>K</var><sub>d</sub> = 2 × 1 × 10 × 0.167 = <strong>3.33 N·m·s/rad</strong>.</li>
+      <li>반응 속도: 임계 감쇠에서 목표의 98%에 도달하는 시간은 약 5.8/<var>ω</var><sub>n</sub> = 0.58 s입니다(아래 코드로 확인).</li>
+      <li>더 빠르게 하려면 <var>ω</var><sub>n</sub>을 두 배로: <var>K</var><sub>p</sub>는 4배(66.7), <var>K</var><sub>d</sub>는 2배(6.67). 필요한 최대 토크도 4배가 됩니다. 빠른 응답은 공짜가 아닙니다.</li>
+    </ol>
+    <p>게인의 단위에 주목하세요. <var>K</var><sub>p</sub>는 N·m/rad입니다. 각도를 도(°)로 넣는 코드에 같은 숫자를 쓰면 57배 약한 제어기가 됩니다.</p>
+  </div>
+
+  <h3>중력은 P와 D만으로는 이기지 못한다</h3>
+  <p>이제 중력을 되살립니다. 팔을 수평(<var>r</var> = 0)으로 유지하려면 모터가 4.9 N·m를 계속 내야 합니다. 그런데 PD 제어기는 오차가 0이고 속도가 0이면 토크를 0으로 냅니다. 팔은 처지기 시작하고, 처진 만큼 생긴 오차에 <var>K</var><sub>p</sub>를 곱한 토크가 중력과 같아지는 곳에서 멈춥니다.</p>
+  <div class="eq"><var>K</var><sub>p</sub> <var>e</var><sub>ss</sub> = <var>τ</var><sub>중력</sub> &nbsp;&nbsp;⇒&nbsp;&nbsp; <var>e</var><sub>ss</sub> = <span class="fr"><span><var>τ</var><sub>중력</sub></span><span><var>K</var><sub>p</sub></span></span> <small><var>e</var><sub>ss</sub>: 정상상태 오차(steady-state error). 시간이 지나도 사라지지 않는 오차</small></div>
+  <p>예제 1의 게인이면 <var>e</var><sub>ss</sub> ≈ 4.9/16.7 = 0.29 rad, 약 16°나 처집니다. <var>K</var><sub>p</sub>를 키우면 줄어들지만 0이 되지는 않고, 게인을 한없이 키울 수도 없습니다. 해결책은 두 가지이고 성격이 다릅니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>방법</th><th>어떻게</th><th>좋은 점</th><th>나쁜 점</th></tr></thead>
+    <tbody>
+      <tr><td><strong>I항</strong>(적분)</td><td>오차가 남아 있는 한 적분값이 계속 자라 토크를 올린다. 오차가 0이 되어야 멈춘다</td><td>모델이 필요 없다. 짐의 무게를 몰라도 결국 0으로 만든다</td><td>느리다. 오버슈트와 와인드업을 부른다</td></tr>
+      <tr><td><strong>중력 보상</strong>(피드포워드)</td><td>9장의 <var>g</var>(<var>θ</var>) = <var>m</var><var>g</var><var>l</var><sub>c</sub> cos <var>θ</var>를 계산해 제어기 출력에 더한다</td><td>즉시 작동한다. 피드백은 남은 작은 오차만 처리하면 된다</td><td>모델이 필요하다. 모델이 틀린 만큼은 남는다</td></tr>
+    </tbody>
+  </table></div>
+  <p>로봇 팔에서는 둘을 함께 씁니다. <strong>아는 것은 피드포워드로, 모르는 것은 피드백으로.</strong> 이것이 로봇 제어의 기본 태도입니다. 중력처럼 모델로 계산되는 토크를 미리 더해 주면 피드백 게인을 낮게 유지할 수 있어, 로봇이 부드럽고 안전해집니다. 이 생각을 끝까지 밀고 가서 9장의 방정식 전체를 피드포워드로 쓰는 것이 <strong>계산 토크 제어</strong>(computed torque control)입니다.</p>
+  <div class="eq"><var><b>τ</b></var> = <var>M</var>(<var><b>q</b></var>) ( <var class="ddt"><b>q</b></var><sub>d</sub> + <var>K</var><sub>d</sub> <var class="dt"><b>e</b></var> + <var>K</var><sub>p</sub> <var><b>e</b></var> ) + <var>C</var>(<var><b>q</b></var>, <var class="dt"><b>q</b></var>) <var class="dt"><b>q</b></var> + <var><b>g</b></var>(<var><b>q</b></var>) <small><var class="ddt"><b>q</b></var><sub>d</sub>: 궤적(11장)이 주는 목표 가속도. 모델이 정확하면 자세에 상관없이 같은 응답이 나온다</small></div>
+
+  <div class="bench" id="pidBench">
+    <header><b>실습 벤치 10-A · 1링크 팔 PID 튜닝</b><span>PID</span></header>
+    <div class="body">
+      <p class="explain" style="min-height:0">9장의 팔(I = 0.167 kg·m², 수평에서 중력 토크 4.9 N·m)이 수평(0°)에서 45°로 가는 계단 응답입니다.</p>
+      <div class="ctls">
+        <div class="ctl"><label for="pidKp">K_p (N·m/rad)</label><output id="oPidKp"></output><input type="range" id="pidKp" min="0" max="200" step="1" value="17"></div>
+        <div class="ctl"><label for="pidKd">K_d (N·m·s/rad)</label><output id="oPidKd"></output><input type="range" id="pidKd" min="0" max="20" step="0.1" value="0"></div>
+        <div class="ctl"><label for="pidKi">K_i (N·m/(rad·s))</label><output id="oPidKi"></output><input type="range" id="pidKi" min="0" max="300" step="1" value="0"></div>
+        <div class="ctl"><label for="pidLim">토크 한계 (N·m)</label><output id="oPidLim"></output><input type="range" id="pidLim" min="6" max="60" step="1" value="30"></div>
+        <div class="ctl"><label for="pidDt">제어 주기 (ms)</label><output id="oPidDt"></output><input type="range" id="pidDt" min="1" max="60" step="1" value="1"></div>
+      </div>
+      <div class="row" style="gap:14px;margin-bottom:8px">
+        <span class="seg" id="pidG" role="group" aria-label="중력 보상"><button type="button" data-v="0" aria-pressed="true">중력 보상 끔</button><button type="button" data-v="1" aria-pressed="false">중력 보상 켬</button></span>
+        <span class="seg" id="pidAw" role="group" aria-label="안티 와인드업"><button type="button" data-v="1" aria-pressed="true">안티 와인드업 켬</button><button type="button" data-v="0" aria-pressed="false">끔</button></span>
+      </div>
+      <svg class="plot" id="pidSvg" viewBox="0 0 600 300" role="img" aria-label="시간에 따른 각도 응답과 토크"></svg>
+      <div class="legend"><span><i style="background:var(--accent)"></i>각도 θ</span><span><i style="background:var(--muted)"></i>목표 45°</span><span><i style="background:var(--signal)"></i>토크 N·m (오른쪽 눈금)</span></div>
+      <div class="readout"><div><small>오버슈트</small><b id="pidOs">—</b></div><div><small>정착 시간 (±2%)</small><b id="pidTs">—</b></div><div><small>3초 뒤 남은 오차</small><b id="pidEss">—</b></div><div><small>ω_n / ζ (중력 무시)</small><b id="pidWz">—</b></div></div>
+      <div class="status g" id="pidNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>다음 순서로 실험하세요. 본문의 주장을 하나씩 직접 확인하는 순서입니다.</p>
+  <ol class="steps">
+    <li><strong>P만</strong>(처음 상태, <var>K</var><sub>p</sub> = 17). 크게 출렁이고, 출렁임의 중심이 45°보다 한참 아래에 있습니다. 스프링이고, 중력에 집니다.</li>
+    <li><strong>D 추가.</strong> <var>K</var><sub>d</sub>를 3.3까지 올리면 출렁임이 사라집니다(<var>ζ</var> ≈ 1). 남은 오차는 그대로입니다.</li>
+    <li><strong>중력 보상 켬.</strong> 남은 오차가 즉시 사라지고 응답 모양이 교과서의 임계 감쇠가 됩니다.</li>
+    <li><strong>중력 보상을 끄고 I 추가.</strong> <var>K</var><sub>i</sub>를 15쯤으로 올리면 남은 오차가 1초쯤에 걸쳐 사라집니다. 40까지 올리면 20%나 지나칩니다. 적분값은 목표로 가는 동안에도 계속 쌓이기 때문입니다.</li>
+    <li><strong>와인드업.</strong> <var>K</var><sub>i</sub> = 40인 채로 토크 한계를 6으로 낮추고 안티 와인드업을 끕니다. 모터가 포화되어 천천히 올라가는 동안 적분값이 과하게 쌓여 45%쯤 지나칩니다. 다시 켜면 12%쯤으로 줄어듭니다.</li>
+    <li><strong>제어 주기.</strong> 토크 한계 30, <var>K</var><sub>i</sub> = 0, <var>K</var><sub>p</sub> = 100, <var>K</var><sub>d</sub> = 8, 중력 보상 켬으로 두고 제어 주기를 1 ms에서 늘려 가세요. 20 ms까지는 멀쩡하다가 30 ms 근처부터 떨림이 가라앉지 않고, 더 늘리면 점점 커집니다.</li>
+  </ol>
+
+  <h3>실전 PID는 세 줄짜리 수식보다 조금 더 길다</h3>
+  <p>교과서의 식을 그대로 코드로 옮기면 실물에서 문제를 일으키는 곳이 네 군데 있습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>문제</th><th>증상</th><th>처방</th></tr></thead>
+    <tbody>
+      <tr><td><strong>적분 와인드업</strong></td><td>모터가 포화된 동안(큰 이동, 막힘) 적분값이 한없이 쌓였다가, 목표에 도달한 뒤에도 한참 반대로 밀어 크게 지나친다</td><td>출력이 포화되면 적분을 멈춘다(조건부 적분). 적분값 자체에도 상한을 둔다</td></tr>
+      <tr><td><strong>미분 킥</strong></td><td>목표값이 계단처럼 바뀌는 순간 오차의 미분이 순간적으로 엄청나게 커져 토크가 튄다</td><td>오차 대신 <strong>측정값</strong>을 미분한다: D항 = −<var>K</var><sub>d</sub> × (측정값의 변화율)</td></tr>
+      <tr><td><strong>미분 잡음</strong></td><td>엔코더 양자화와 잡음이 미분으로 증폭되어 모터에서 소리가 나고 뜨거워진다</td><td>미분에 저역통과 필터를 건다. 속도 센서나 추정기의 속도를 쓴다</td></tr>
+      <tr><td><strong>출력 포화</strong></td><td>계산된 토크가 모터 한계를 넘는다</td><td>출력을 한계로 자르고, 그 사실을 적분기에 알린다(위의 안티 와인드업)</td></tr>
+    </tbody>
+  </table></div>
+  <py file="pid.py" check>
+import numpy as np
+
+G, m, L = 9.81, 2.0, 0.5
+I, lc, b = m * L**2 / 3, L / 2, 0.0
+
+class PID:
+    """Discrete PID with derivative on measurement, output clamp and conditional-integration anti-windup."""
+    def __init__(self, kp, ki, kd, u_max):
+        self.kp, self.ki, self.kd, self.u_max = kp, ki, kd, u_max
+        self.integral, self.prev_y = 0.0, None
+
+    def update(self, r, y, dt, feedforward=0.0):
+        e = r - y
+        dy = 0.0 if self.prev_y is None else (y - self.prev_y) / dt
+        self.prev_y = y
+        u_unsat = self.kp * e + self.ki * self.integral - self.kd * dy + feedforward
+        u = float(np.clip(u_unsat, -self.u_max, self.u_max))
+        if u == u_unsat or e * u_unsat < 0:      # integrate only when not pushing further into saturation
+            self.integral += e * dt
+        return u
+
+def simulate(pid, target, gravity_comp, t_end=3.0, dt=0.001):
+    th, om, log = 0.0, 0.0, []
+    for _ in range(int(t_end / dt)):
+        ff = m * G * lc * np.cos(th) if gravity_comp else 0.0
+        tau = pid.update(target, th, dt, ff)
+        om += (tau - b * om - m * G * lc * np.cos(th)) / I * dt     # semi-implicit Euler (chapter 9)
+        th += om * dt
+        log.append(th)
+    return np.array(log)
+
+def report(name, y, target, dt=0.001):
+    overshoot = max(0.0, (y.max() - target) / target * 100)
+    outside = np.nonzero(np.abs(y - target) > 0.02 * target)[0]
+    settle = (outside[-1] + 1) * dt if len(outside) else 0.0
+    settled = "%.2f s" % settle if settle < len(y) * dt - 1e-9 else "never"
+    print("%-26s overshoot %5.1f %%   settling %-7s  final error %6.2f deg"
+          % (name, overshoot, settled, np.degrees(target - y[-1])))
+
+target = np.radians(45)
+wn, zeta = 10.0, 1.0
+kp, kd = I * wn**2, 2 * zeta * wn * I
+print("designed gains: Kp = %.2f, Kd = %.3f" % (kp, kd))
+report("P only",                 simulate(PID(kp, 0, 0, 30), target, False), target)
+report("PD",                     simulate(PID(kp, 0, kd, 30), target, False), target)
+report("PD + gravity comp",      simulate(PID(kp, 0, kd, 30), target, True), target)
+report("PID (Ki = 40)",          simulate(PID(kp, 40, kd, 30), target, False), target)
+report("PD + comp, zeta = 0.7",  simulate(PID(kp, 0, 2 * 0.7 * wn * I, 30), target, True), target)
+  </py>
+  <p>결과 표를 본문과 맞춰 보세요. P만으로는 정착하지 못하고, PD는 출렁임은 잡지만 오차가 남고, 중력 보상을 더하면 계산한 대로의 응답(오버슈트 0, 약 0.58 s)이 나옵니다. I항은 오차를 없애지만 정착이 훨씬 느립니다. <var>ζ</var> = 0.7로 낮추면 조금 지나치는 대신 목표 근처에 더 빨리 다가갑니다(±2% 안에 머무는 시간은 비슷합니다).</p>
+  <p>같은 제어기를 실제 펌웨어에 올리는 모양으로 쓰면 다음과 같습니다. 동적 할당이 없고, 게인과 한계가 생성자에서 정해지며, 미분에 1차 저역통과 필터가 들어갑니다.</p>
+  <cpp file="pid.cpp" check>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+struct PidGains { double kp, ki, kd; };
+
+class Pid {
+public:
+    Pid(PidGains gains, double u_max, double d_cutoff_hz)
+        : g_(gains), u_max_(u_max), d_cutoff_hz_(d_cutoff_hz) {}
+
+    // r: setpoint, y: measurement, dt: seconds since the previous call, ff: feedforward term
+    double update(double r, double y, double dt, double ff = 0.0) {
+        const double e = r - y;
+        if (first_) { prev_y_ = y; first_ = false; }
+
+        // Derivative on measurement, passed through a first-order low-pass filter
+        const double raw_dy = (y - prev_y_) / dt;
+        const double alpha = dt / (dt + 1.0 / (2.0 * 3.14159265358979323846 * d_cutoff_hz_));
+        dy_filt_ += alpha * (raw_dy - dy_filt_);
+        prev_y_ = y;
+
+        const double u_unsat = g_.kp * e + g_.ki * integral_ - g_.kd * dy_filt_ + ff;
+        const double u = std::clamp(u_unsat, -u_max_, u_max_);
+
+        // Anti-windup: stop integrating while the output is saturated in the direction of the error
+        const bool saturated = (u != u_unsat);
+        if (!saturated || e * u_unsat < 0.0) integral_ += e * dt;
+        return u;
+    }
+    void reset() { integral_ = 0.0; dy_filt_ = 0.0; first_ = true; }
+
+private:
+    PidGains g_;
+    double u_max_, d_cutoff_hz_;
+    double integral_{0.0}, prev_y_{0.0}, dy_filt_{0.0};
+    bool first_{true};
+};
+
+int main() {
+    // Same one-link arm as the Python example: 1 kHz loop, PD + gravity compensation
+    const double g = 9.81, m = 2.0, len = 0.5, inertia = m * len * len / 3.0, lc = len / 2.0;
+    const double dt = 0.001, target = 45.0 * 3.14159265358979323846 / 180.0;
+    Pid pid({16.667, 0.0, 3.333}, 30.0, 100.0);
+
+    double theta = 0.0, omega = 0.0, peak = 0.0;
+    for (int k = 0; k < 3000; ++k) {
+        const double tau = pid.update(target, theta, dt, m * g * lc * std::cos(theta));
+        omega += (tau - m * g * lc * std::cos(theta)) / inertia * dt;
+        theta += omega * dt;
+        peak = std::max(peak, theta);
+    }
+    std::printf("final error %.3f deg, overshoot %.2f %%\n",
+                (target - theta) * 180.0 / 3.14159265358979323846, std::max(0.0, (peak - target) / target * 100.0));
+    return 0;
+}
+  </cpp>
+
+  <h3>제어 주기와 계층: 안쪽 고리는 빨라야 한다</h3>
+  <p>제어기는 컴퓨터에서 일정한 주기로 실행됩니다. 측정한 순간과 명령이 나가는 순간 사이의 지연, 그리고 다음 주기까지 명령이 고정되어 있는 시간이 모두 "늦은 반응"으로 작용합니다. 늦게 반응하는 댐퍼는 진동을 잡지 못하고 오히려 키웁니다. 벤치의 6번 실험에서 본 것입니다(<var>ω</var><sub>n</sub> ≈ 24 rad/s, 약 4 Hz인 고리가 33 Hz 제어에서 무너졌습니다). 경험칙은 다음과 같습니다.</p>
+  <ul>
+    <li><strong>제어 주파수는 폐루프가 반응하는 빠르기(대역폭, 대략 <var>ω</var><sub>n</sub>/2π Hz)의 10~20배 이상.</strong> <var>ω</var><sub>n</sub> = 25 rad/s(약 4 Hz)인 조인트라면 최소 40~80 Hz, 여유 있게 수백 Hz~1 kHz.</li>
+    <li><strong>주기는 일정해야 한다.</strong> 미분과 적분이 <var>dt</var>에 의존하므로 주기가 흔들리면(지터) 게인이 흔들리는 것과 같습니다. 일반 리눅스의 타이머 대신 실시간 스레드, 실시간 커널, 또는 MCU를 쓰는 이유입니다.</li>
+    <li><strong>빠른 고리는 안쪽에, 느린 고리는 바깥에.</strong> 실제 조인트 제어는 위치 → 속도 → 전류의 세 겹(cascade)입니다. 안쪽 고리가 바깥 고리보다 5~10배 빨라야 바깥 고리가 "안쪽은 명령대로 된다"고 가정할 수 있습니다. 1장의 고리 표가 이 원칙을 따른 것입니다.</li>
+  </ul>
+  <p>게인을 처음 잡을 때는 다음 순서가 안전합니다.</p>
+  <div class="ladder">
+    <div><b>1</b><span><strong>모델로 초깃값을 계산한다.</strong> 관성을 추정하고 원하는 <var>ω</var><sub>n</sub>, <var>ζ</var>로 <var>K</var><sub>p</sub>, <var>K</var><sub>d</sub>를 구한다. 처음에는 목표보다 느린 <var>ω</var><sub>n</sub>으로.</span></div>
+    <div><b>2</b><span><strong>토크 한계를 낮게 걸고</strong> P와 D만으로 작은 계단 응답을 본다. 진동하면 <var>K</var><sub>d</sub>를 올리거나 <var>K</var><sub>p</sub>를 내린다.</span></div>
+    <div><b>3</b><span><strong>피드포워드를 넣는다.</strong> 중력 보상, 가능하면 마찰 보상. 정상상태 오차가 대부분 사라진다.</span></div>
+    <div><b>4</b><span><strong>남은 오차가 문제일 때만 I를 조금 넣는다.</strong> 안티 와인드업과 함께.</span></div>
+    <div><b>5</b><span><strong>여러 자세, 여러 짐에서 확인한다.</strong> 팔을 편 자세와 접은 자세에서 관성이 몇 배 다르다는 것(9장)을 기억한다.</span></div>
+  </div>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>게인을 올려서 모든 문제를 풀려 한다.</strong> 높은 게인은 잡음, 지연, 구조 진동(감속기의 탄성)을 증폭합니다. 정상상태 오차는 피드포워드로, 추종 오차는 좋은 궤적(11장)으로 줄이는 것이 먼저입니다.</li>
+      <li><strong>각도 오차를 감싸지 않는다.</strong> 연속 회전 조인트나 로봇의 방향을 제어할 때 <var>e</var> = wrap(<var>r</var> − <var>y</var>)를 쓰지 않으면 ±180° 경계에서 한 바퀴를 반대로 돕니다(2장).</li>
+      <li><strong>모드를 바꿀 때 적분기를 초기화하지 않는다.</strong> 제어기를 껐다 켜거나 목표가 크게 바뀔 때 예전 적분값이 남아 있으면 로봇이 튑니다.</li>
+      <li><strong>시뮬레이션에서 맞춘 게인을 그대로 쓴다.</strong> 실물에는 지연, 마찰, 유격, 센서 잡음이 있습니다. 시뮬레이션 게인의 절반 이하에서 시작합니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 10-1</b><span>출력축 관성이 0.05 kg·m²인 조인트를 <var>ω</var><sub>n</sub> = 20 rad/s, <var>ζ</var> = 0.7로 제어하려 합니다. <var>K</var><sub>p</sub>와 <var>K</var><sub>d</sub>는? (마찰 무시)</span></summary>
+      <div class="sol"><p><var>K</var><sub>p</sub> = 0.05 × 20² = <span class="ans">20 N·m/rad</span>. <var>K</var><sub>d</sub> = 2 × 0.7 × 20 × 0.05 = <span class="ans">1.4 N·m·s/rad</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 10-2</b><span>연습 10-1의 조건에서 예상되는 오버슈트와 정착 시간의 어림값은?</span></summary>
+      <div class="sol"><p>오버슈트 = exp(−π × 0.7/√(1 − 0.49)) = exp(−3.08) = <span class="ans">약 4.6%</span>. 정착 시간 ≈ 4/(<var>ζ</var><var>ω</var><sub>n</sub>) = 4/14 = <span class="ans">약 0.29 s</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 10-3</b><span><var>K</var><sub>p</sub> = 50 N·m/rad인 PD 제어기(적분·중력 보상 없음)로 중력 토크 2 N·m가 걸리는 자세를 유지합니다. 정상상태 오차는 몇 도인가요? 오차를 0.5° 이하로 줄이려면 <var>K</var><sub>p</sub>가 얼마여야 하나요?</span></summary>
+      <div class="sol"><p><var>e</var><sub>ss</sub> = 2/50 = 0.04 rad = <span class="ans">2.3°</span>. 0.5° = 0.00873 rad이 되려면 <var>K</var><sub>p</sub> = 2/0.00873 = <span class="ans">229 N·m/rad</span>. 게인을 4.6배 올려야 하고 그러면 <var>ω</var><sub>n</sub>이 2.1배가 되어 제어 주기와 잡음 문제가 따라옵니다. 중력 보상 한 줄이 훨씬 쌉니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 10-4</b><span>로봇 팔이 장애물에 막혀 5초 동안 목표에 가지 못했습니다. 안티 와인드업이 없는 PID라면 장애물을 치운 뒤 어떤 일이 벌어지나요? <var>K</var><sub>i</sub> = 40, 막힌 동안의 오차가 0.2 rad였다면 쌓인 적분 토크는?</span></summary>
+      <div class="sol"><p>적분값 = 0.2 × 5 = 1.0 rad·s, 적분 토크 = 40 × 1.0 = <span class="ans">40 N·m</span>. 장애물이 사라지는 순간 이 토크가 그대로 걸려 팔이 튀어 나가고, 목표를 지나친 뒤에도 적분값이 다 빠질 때까지 반대쪽 오차가 쌓여야 하므로 크게 출렁입니다. 사람과 함께 일하는 로봇에서는 위험한 동작입니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>P = 스프링, D = 댐퍼, I = 남은 오차를 끝까지 미는 힘.</li>
+      <li><var>K</var><sub>p</sub> = <var>I</var><var>ω</var><sub>n</sub>², <var>K</var><sub>d</sub> = 2<var>ζ</var><var>ω</var><sub>n</sub><var>I</var> − <var>b</var>. <var>ζ</var> = 0.7~1.</li>
+      <li>중력 같은 일정한 외란은 PD에 <var>e</var><sub>ss</sub> = <var>τ</var>/<var>K</var><sub>p</sub>를 남긴다. 아는 것은 피드포워드로, 모르는 것은 피드백으로.</li>
+      <li>실전 PID: 안티 와인드업, 측정값 미분, 미분 필터, 출력 제한. 제어 주기는 대역폭의 10~20배, 일정하게.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li><var>K</var><sub>p</sub>만 올리면 왜 더 빨라지면서 더 출렁이는가? <var>ω</var><sub>n</sub>과 <var>ζ</var>의 식으로 설명해 보라.</li>
+      <li>I항과 중력 보상은 둘 다 정상상태 오차를 없앤다. 차이는 무엇인가?</li>
+      <li>제어 주기를 늘리면 왜 불안정해지는가?</li>
+    </ul>
+  </div>
+  <p>벤치에서 목표를 계단처럼 한 번에 바꿨을 때 토크가 순간적으로 치솟는 것을 봤을 것입니다. 제어기 탓이 아니라 불가능한 것을 요구한 목표 탓입니다. 다음 장에서는 로봇이 실제로 따라갈 수 있는 매끄러운 목표, 즉 궤적을 만드는 법을 배웁니다.</p>
+
+  <div class="quiz" data-quiz="ch10"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch10" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

@@ -1,0 +1,260 @@
+<!-- ============ CH8 ============ -->
+<section class="chapter col" id="ch8">
+  <div class="eyebrow">Part II · 움직임의 기하: 기구학 — 8장</div>
+  <h2>이동 로봇 기구학과 오도메트리</h2>
+  <p class="goal">이 장을 마치면: 차동 구동 로봇의 바퀴 속도와 몸체 속도 (<var>v</var>, <var>ω</var>)를 양방향으로 변환할 수 있고, 엔코더 카운트로부터 자세를 갱신하는 오도메트리 식을 2장의 자세 합성으로 유도할 수 있으며, 오도메트리 오차가 왜 쌓이고 어떤 오차가 가장 해로운지 숫자로 설명할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>2장(자세 합성), 호의 길이 = 반지름 × 각도(<a href="../math-for-engineers/#ch4">수학 교본 4장</a>), 적분은 누적(<a href="../math-for-engineers/#ch6">6장</a>).</p>
+
+  <h3>두 바퀴의 속도가 전진 속도와 회전 속도를 정한다</h3>
+  <p>가장 흔한 이동 로봇 구조는 <strong>차동 구동</strong>(differential drive)입니다. 좌우에 독립으로 구동되는 바퀴가 하나씩 있고, 균형은 캐스터가 잡습니다. 청소 로봇, 물류 로봇, 대부분의 서비스 로봇이 이 구조입니다.</p>
+  <p>로봇 몸체의 운동은 두 숫자로 말합니다. 앞으로 가는 속도 <var>v</var>(m/s)와 위에서 볼 때 반시계로 도는 각속도 <var>ω</var>(rad/s). ROS의 <code>cmd_vel</code> 메시지에서 <code>linear.x</code>와 <code>angular.z</code>가 이 둘입니다. 바퀴 사이 거리(윤거)를 <var>b</var>라 하면, 4장의 <var><b>v</b></var><sub>점</sub> = <var><b>v</b></var><sub>중심</sub> + <var><b>ω</b></var> × <var><b>r</b></var>에서 바퀴 위치의 전진 속도가 바로 나옵니다. 왼쪽 바퀴는 중심에서 왼쪽으로 <var>b</var>/2, 오른쪽 바퀴는 오른쪽으로 <var>b</var>/2 떨어져 있으므로:</p>
+  <div class="eq"><var>v</var><sub>L</sub> = <var>v</var> − <var>ω</var> <span class="fr"><span><var>b</var></span><span>2</span></span>, &nbsp;&nbsp; <var>v</var><sub>R</sub> = <var>v</var> + <var>ω</var> <span class="fr"><span><var>b</var></span><span>2</span></span> &nbsp;&nbsp;⇔&nbsp;&nbsp; <var>v</var> = <span class="fr"><span><var>v</var><sub>R</sub> + <var>v</var><sub>L</sub></span><span>2</span></span>, &nbsp;&nbsp; <var>ω</var> = <span class="fr"><span><var>v</var><sub>R</sub> − <var>v</var><sub>L</sub></span><span><var>b</var></span></span></div>
+  <div class="say"><b>읽는 법</b> 전진 속도는 두 바퀴의 <b>평균</b>, 회전 속도는 두 바퀴의 <b>차이</b>를 윤거로 나눈 것. 좌회전(+<var>ω</var>)하려면 바깥쪽인 오른쪽 바퀴가 더 빨라야 한다.</div>
+  <p>바퀴가 미끄러지지 않으면 바퀴 중심의 속도는 바퀴 반지름 <var>r</var> × 바퀴 각속도입니다: <var>v</var><sub>L</sub> = <var>r</var> <var>ω</var><sub>L</sub>, <var>v</var><sub>R</sub> = <var>r</var> <var>ω</var><sub>R</sub>. 왼쪽 식은 "몸체 속도 명령 → 바퀴 명령"(제어기가 쓰는 방향), 오른쪽 식은 "바퀴 측정 → 몸체 속도"(오도메트리가 쓰는 방향)입니다. 7장의 말로 하면 오른쪽 식이 이 로봇의 자코비안입니다.</p>
+  <figure class="fig">
+    <svg viewBox="0 0 640 300" role="img" aria-label="차동 구동 로봇이 회전 중심 둘레로 원을 그리는 모습">
+      <circle cx="130" cy="170" r="5" style="fill:var(--signal)"/><text class="sv-t" x="96" y="196" style="fill:var(--signal)">ICC</text>
+      <path class="sv-ln" d="M130 170H330" stroke-dasharray="4 4"/><text class="sv-m" x="212" y="162">R = v / ω</text>
+      <path class="sv-ln" d="M290 170A160 160 0 0 0 243.1 56.9" stroke-dasharray="2 5"/><path class="sv-ac" d="M330 170A200 200 0 0 0 271.4 28.6" stroke-dasharray="6 4"/><path class="sv-ln" d="M370 170A240 240 0 0 0 328.4 34.9" stroke-dasharray="2 5"/>
+      <circle cx="330" cy="170" r="52" class="sv-r1" style="stroke:var(--ink);stroke-width:1.6"/>
+      <rect x="283" y="146" width="14" height="48" rx="4" style="fill:var(--ink)"/><rect x="363" y="146" width="14" height="48" rx="4" style="fill:var(--ink)"/>
+      <path class="sv-ac" d="M330 170V96" marker-end="url(#arwa)"/><text class="sv-m" x="338" y="100" style="fill:var(--accent)">v</text>
+      <path class="sv-ln" d="M290 144V110" marker-end="url(#arw)"/><text class="sv-m" x="262" y="124">v_L</text>
+      <path class="sv-ln" d="M370 144V84" marker-end="url(#arw)"/><text class="sv-m" x="378" y="110">v_R</text>
+      <path class="sv-ln" d="M290 222H370"/><path class="sv-ln" d="M290 216V228M370 216V228"/><text class="sv-m" x="330" y="240" text-anchor="middle">b (윤거)</text>
+      <path class="sv-s" d="M172 170A42 42 0 0 0 159.7 140.3" marker-end="url(#arws)"/><text class="sv-m" x="176" y="146" style="fill:var(--signal)">ω</text>
+      <text class="sv-m" x="440" y="60">v_R &gt; v_L → 왼쪽으로 돈다</text><text class="sv-m" x="440" y="80">v_R = v_L → 직진 (R = ∞)</text><text class="sv-m" x="440" y="100">v_R = −v_L → 제자리 회전 (R = 0)</text>
+      <text class="sv-m" x="440" y="140">바깥 바퀴: 반지름 R + b/2</text><text class="sv-m" x="440" y="160">안쪽 바퀴: 반지름 R − b/2</text>
+    </svg>
+    <figcaption>그림 8-1. 바퀴 속도가 일정하면 로봇은 순간 회전 중심(ICC) 둘레로 원을 그립니다. 두 바퀴는 같은 각속도 <var>ω</var>로 서로 다른 반지름의 원을 돕니다.</figcaption>
+  </figure>
+  <p>두 바퀴 속도가 일정하면 로봇은 원을 그립니다. 그 원의 중심을 <strong>순간 회전 중심</strong>(ICC, instantaneous center of curvature)이라 하고 반지름은 <var>R</var> = <var>v</var>/<var>ω</var>입니다. 경로의 굽은 정도를 나타내는 <strong>곡률</strong> <var>κ</var> = 1/<var>R</var> = <var>ω</var>/<var>v</var>도 자주 씁니다(13장의 경로 추종).</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 바퀴 속도에서 몸체 속도로</span>
+    <p>바퀴 반지름 <var>r</var> = 0.05 m, 윤거 <var>b</var> = 0.3 m. 엔코더로 잰 바퀴 각속도가 왼쪽 8 rad/s, 오른쪽 12 rad/s입니다.</p>
+    <ol>
+      <li>바퀴 중심 속도: <var>v</var><sub>L</sub> = 0.05 × 8 = 0.4 m/s, <var>v</var><sub>R</sub> = 0.05 × 12 = 0.6 m/s.</li>
+      <li>전진 속도: <var>v</var> = (0.6 + 0.4)/2 = <strong>0.5 m/s</strong>.</li>
+      <li>회전 속도: <var>ω</var> = (0.6 − 0.4)/0.3 = <strong>0.667 rad/s</strong> (왼쪽으로, 초당 약 38°).</li>
+      <li>회전 반지름: <var>R</var> = 0.5/0.667 = <strong>0.75 m</strong>. 한 바퀴 도는 시간: 2π/0.667 = 9.4 s.</li>
+      <li>검산: 오른쪽 바퀴의 원 반지름은 0.75 + 0.15 = 0.9 m, 속도는 0.9 × 0.667 = 0.6 m/s. 맞습니다.</li>
+    </ol>
+  </div>
+
+  <h3>옆으로는 갈 수 없다: 비홀로노믹 제약</h3>
+  <p>몸체 속도 (<var>v</var>, <var>ω</var>)가 세계 좌표계에서 자세 (<var>x</var>, <var>y</var>, <var>θ</var>)를 어떻게 바꾸는지 적으면 <strong>유니사이클 모델</strong>이 됩니다. 로봇은 자기가 보는 방향 <var>θ</var>로만 <var>v</var>만큼 갑니다.</p>
+  <div class="eq"><var class="dt">x</var> = <var>v</var> cos <var>θ</var>, &nbsp;&nbsp; <var class="dt">y</var> = <var>v</var> sin <var>θ</var>, &nbsp;&nbsp; <var class="dt">θ</var> = <var>ω</var></div>
+  <p>이 식에는 "옆으로 가는 속도"가 없습니다. 바퀴는 구르는 방향으로만 가고 옆으로는 미끄러지지 않기 때문입니다. 식으로 쓰면 몸체의 <var>y</var>축(왼쪽) 방향 속도 성분이 항상 0입니다: −<var class="dt">x</var> sin <var>θ</var> + <var class="dt">y</var> cos <var>θ</var> = 0. 이것은 <strong>속도에 대한 제약</strong>이지 위치에 대한 제약이 아닙니다. 로봇은 평면 위 어떤 (<var>x</var>, <var>y</var>, <var>θ</var>)에도 갈 수 있지만, 가는 길은 제약을 지키는 곡선이어야 합니다. 자동차로 옆 칸에 가려면 평행 주차를 해야 하는 것과 같습니다. 1장에서 예고한 <strong>비홀로노믹</strong> 제약입니다. 경로 계획(13장)에서 "로봇이 실제로 따라갈 수 있는 경로인가"를 따져야 하는 이유이기도 합니다.</p>
+
+  <h3>오도메트리는 작은 움직임을 자세에 계속 합성하는 일이다</h3>
+  <p><strong>오도메트리</strong>(odometry)는 바퀴가 얼마나 굴렀는지를 누적해 로봇의 자세를 추적하는 방법입니다. 위 미분방정식을 시간에 대해 적분하는 것이고, 수학 교본 6장의 말로 "차곡차곡 쌓기"입니다. 실제 계산은 제어 주기마다 다음 세 단계를 반복합니다.</p>
+  <ol class="steps">
+    <li><strong>엔코더 카운트 변화 → 바퀴 이동 거리.</strong> <var>d</var><sub>L</sub> = Δ카운트<sub>L</sub> × (카운트당 미터), <var>d</var><sub>R</sub>도 같은 식. 속도가 아니라 <strong>거리</strong>를 직접 쓰는 것이 요령입니다. 주기가 흔들려도(지터) 거리는 정확합니다.</li>
+    <li><strong>바퀴 거리 → 몸체의 작은 움직임.</strong> 전진 거리 <var>d</var> = (<var>d</var><sub>R</sub> + <var>d</var><sub>L</sub>)/2, 방향 변화 Δ<var>θ</var> = (<var>d</var><sub>R</sub> − <var>d</var><sub>L</sub>)/<var>b</var>. 속도 식에 시간을 곱한 것입니다.</li>
+    <li><strong>자세에 합성.</strong> 한 주기 동안 로봇은 짧은 호를 그립니다. 호의 시작과 끝을 잇는 직선(현)은 <strong>중간 방향</strong> <var>θ</var> + Δ<var>θ</var>/2를 향합니다.</li>
+  </ol>
+  <div class="eq"><var>x</var> ← <var>x</var> + <var>d</var> cos(<var>θ</var> + Δ<var>θ</var>/2) <br> <var>y</var> ← <var>y</var> + <var>d</var> sin(<var>θ</var> + Δ<var>θ</var>/2) <br> <var>θ</var> ← wrap(<var>θ</var> + Δ<var>θ</var>)</div>
+  <p>이것은 2장의 자세 합성 <var>T</var><sub>odom,base</sub> ← <var>T</var><sub>odom,base</sub> · Δ<var>T</var> 그대로입니다. Δ<var>T</var>는 "지금 로봇 기준으로 이만큼 움직였다"이므로 오른쪽에 곱합니다. 4장에서 본 <code>odom → base_link</code> 변환이 이렇게 만들어집니다.</p>
+  <p>왜 <var>θ</var>가 아니라 <var>θ</var> + Δ<var>θ</var>/2일까요. 시작 방향 <var>θ</var>를 쓰면(오일러 적분) 로봇이 한 주기 동안 직진한 뒤 끝에서 한꺼번에 돈 것으로 치는 셈이라, 원을 그릴 때 매번 조금씩 바깥으로 밀려납니다. 중간 방향을 쓰면 호의 현 방향과 정확히 일치해서 오차가 훨씬 작습니다. 아래 코드에서 차이를 숫자로 확인합니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 2 · 엔코더 카운트에서 자세 갱신까지</span>
+    <p>바퀴 한 바퀴에 8192카운트, <var>r</var> = 0.05 m, <var>b</var> = 0.3 m. 한 주기 동안 왼쪽 +1000, 오른쪽 +1200 카운트가 들어왔습니다. 현재 자세는 (0, 0, 0°).</p>
+    <ol>
+      <li>카운트당 거리: 2π × 0.05 / 8192 = 3.835 × 10<sup>−5</sup> m.</li>
+      <li><var>d</var><sub>L</sub> = 1000 × 3.835 × 10<sup>−5</sup> = 0.03835 m, <var>d</var><sub>R</sub> = 0.04602 m.</li>
+      <li><var>d</var> = (0.04602 + 0.03835)/2 = 0.04218 m. Δ<var>θ</var> = (0.04602 − 0.03835)/0.3 = 0.02557 rad (1.46°).</li>
+      <li>중간 방향 0 + 0.02557/2 = 0.01278 rad. <var>x</var> = 0.04218 × cos 0.01278 = 0.04218, <var>y</var> = 0.04218 × sin 0.01278 = 0.00054.</li>
+      <li>새 자세: <strong>(0.0422 m, 0.0005 m, 1.46°)</strong>. 4 cm 가는 동안 0.5 mm 왼쪽으로 휘었습니다.</li>
+    </ol>
+  </div>
+
+  <py file="odometry.py" check>
+import numpy as np
+
+def wrap(a):
+    return np.arctan2(np.sin(a), np.cos(a))
+
+def body_twist(v_left, v_right, track):
+    """Wheel rim speeds -> (v, omega)."""
+    return (v_right + v_left) / 2, (v_right - v_left) / track
+
+def wheel_speeds(v, omega, track):
+    """(v, omega) -> wheel rim speeds (left, right)."""
+    return v - omega * track / 2, v + omega * track / 2
+
+def odom_step(pose, d_left, d_right, track, midpoint=True):
+    """Advance pose (x, y, theta) by the distances each wheel rolled this cycle."""
+    x, y, th = pose
+    d, dth = (d_right + d_left) / 2, (d_right - d_left) / track
+    heading = th + dth / 2 if midpoint else th
+    return np.array([x + d * np.cos(heading), y + d * np.sin(heading), wrap(th + dth)])
+
+v, w = body_twist(0.4, 0.6, 0.3)
+print("v = %.3f m/s, omega = %.4f rad/s, R = %.3f m" % (v, w, v / w))
+print("wheel speeds for v=0.3, omega=1.0, track=0.4: left %.2f, right %.2f m/s" % wheel_speeds(0.3, 1.0, 0.4))
+
+m_per_count = 2 * np.pi * 0.05 / 8192
+pose = odom_step(np.zeros(3), 1000 * m_per_count, 1200 * m_per_count, 0.3)
+print("after one cycle: x=%.5f y=%.5f theta=%.3f deg" % (pose[0], pose[1], np.degrees(pose[2])))
+
+# Drive a quarter circle (R = 0.75 m) with a coarse 50 ms cycle and compare each integrator
+# with the exact end point (R, R).
+R, T = v / w, (np.pi / 2) / w
+n = int(round(T / 0.05)); dt = T / n
+for name, mid in (("euler   ", False), ("midpoint", True)):
+    p = np.zeros(3)
+    for _ in range(n):
+        p = odom_step(p, 0.4 * dt, 0.6 * dt, 0.3, midpoint=mid)
+    print("%s: end-point error after a quarter circle = %6.3f mm" % (name, 1000 * np.hypot(p[0] - R, p[1] - R)))
+
+# Systematic error: the right wheel is really 1 % larger than the value in the config file.
+# Commanding "equal encoder counts" for a nominal 10 m straight line:
+true_pose, n = np.zeros(3), 10000
+for _ in range(n):
+    true_pose = odom_step(true_pose, 10.0 / n, 10.0 * 1.01 / n, 0.3)
+print("1%% wheel mismatch after 10 m: heading off by %.1f deg, sideways by %.2f m"
+      % (np.degrees(true_pose[2]), true_pose[1]))
+  </py>
+  <p>실제 로봇 코드는 대략 이런 모양입니다. 엔코더의 누적 카운트를 받아 이전 값과의 차이를 쓰고, 카운터가 넘칠 때(wrap-around)도 부호 있는 뺄셈으로 올바른 차이가 나오게 합니다.</p>
+  <cpp file="diff_drive_odometry.cpp" check>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+
+constexpr double kPi = 3.14159265358979323846;
+
+struct Pose2 { double x{0.0}, y{0.0}, theta{0.0}; };
+
+class DiffDriveOdometry {
+public:
+    DiffDriveOdometry(double wheel_radius, double track, int counts_per_rev)
+        : track_(track), m_per_count_(2.0 * kPi * wheel_radius / counts_per_rev) {}
+
+    // Call once per control cycle with the raw (wrapping) encoder counters.
+    void update(std::uint32_t left_counts, std::uint32_t right_counts) {
+        if (!initialized_) {
+            prev_left_ = left_counts; prev_right_ = right_counts; initialized_ = true;
+            return;
+        }
+        // Unsigned subtraction then signed cast: correct even when the counter wraps around.
+        const auto d_left_counts = static_cast<std::int32_t>(left_counts - prev_left_);
+        const auto d_right_counts = static_cast<std::int32_t>(right_counts - prev_right_);
+        prev_left_ = left_counts; prev_right_ = right_counts;
+
+        const double d_left = d_left_counts * m_per_count_;
+        const double d_right = d_right_counts * m_per_count_;
+        const double d = 0.5 * (d_right + d_left);
+        const double d_theta = (d_right - d_left) / track_;
+
+        const double heading = pose_.theta + 0.5 * d_theta;   // midpoint heading
+        pose_.x += d * std::cos(heading);
+        pose_.y += d * std::sin(heading);
+        pose_.theta = std::atan2(std::sin(pose_.theta + d_theta), std::cos(pose_.theta + d_theta));
+    }
+    const Pose2& pose() const { return pose_; }
+
+private:
+    double track_, m_per_count_;
+    Pose2 pose_{};
+    std::uint32_t prev_left_{0}, prev_right_{0};
+    bool initialized_{false};
+};
+
+int main() {
+    DiffDriveOdometry odom(0.05, 0.3, 8192);
+    std::uint32_t left = 4294967000u, right = 4294967000u;    // about to overflow on purpose
+    odom.update(left, right);
+    for (int i = 0; i < 100; ++i) {                            // 100 cycles of +1000 / +1200 counts
+        left += 1000; right += 1200;
+        odom.update(left, right);
+    }
+    const Pose2& p = odom.pose();
+    std::printf("x=%.4f m  y=%.4f m  theta=%.2f deg\n", p.x, p.y, p.theta * 180.0 / kPi);
+    return 0;
+}
+  </cpp>
+
+  <div class="bench" id="ddBench">
+    <header><b>실습 벤치 8-A · 차동 구동과 오도메트리 오차</b><span>ODOMETRY</span></header>
+    <div class="body">
+      <div class="ctls">
+        <div class="ctl"><label for="ddVL">왼쪽 바퀴 속도 v_L (m/s)</label><output id="oDdVL"></output><input type="range" id="ddVL" min="-0.5" max="1" step="0.01" value="0.4"></div>
+        <div class="ctl"><label for="ddVR">오른쪽 바퀴 속도 v_R (m/s)</label><output id="oDdVR"></output><input type="range" id="ddVR" min="-0.5" max="1" step="0.01" value="0.6"></div>
+        <div class="ctl"><label for="ddB">윤거 b (m)</label><output id="oDdB"></output><input type="range" id="ddB" min="0.2" max="0.6" step="0.01" value="0.3"></div>
+        <div class="ctl"><label for="ddErr">오른쪽 바퀴 지름 오차 (%)</label><output id="oDdErr"></output><input type="range" id="ddErr" min="-3" max="3" step="0.1" value="0"></div>
+      </div>
+      <div class="row" style="margin-bottom:8px"><button class="btn" type="button" data-dd="0.5,0.5">직진</button><button class="btn" type="button" data-dd="0.4,0.6">좌회전 원</button><button class="btn" type="button" data-dd="-0.3,0.3">제자리 회전</button><button class="btn" type="button" data-dd="0,0.5">한 바퀴 고정</button></div>
+      <svg class="plot" id="ddSvg" viewBox="0 0 600 400" role="img" aria-label="10초 동안의 실제 경로와 오도메트리가 믿는 경로"></svg>
+      <div class="legend"><span><i style="background:var(--accent)"></i>실제 경로 (10초)</span><span><i style="background:var(--signal)"></i>오도메트리가 믿는 경로</span><span><i style="background:var(--muted)"></i>회전 중심 ICC</span></div>
+      <div class="readout"><div><small>전진 속도 v = (v_R + v_L)/2</small><b id="ddV">—</b></div><div><small>회전 속도 ω = (v_R − v_L)/b</small><b id="ddW">—</b></div><div><small>회전 반지름 R = v/ω</small><b id="ddR">—</b></div><div><small>10초 뒤 실제와 오도메트리의 차이</small><b id="ddDrift">—</b></div></div>
+      <div class="status g" id="ddNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>프리셋을 차례로 눌러 <var>v</var>, <var>ω</var>, <var>R</var>이 예상과 맞는지 확인하세요. "한 바퀴 고정"은 왼쪽 바퀴가 멈춰 있으므로 회전 중심이 왼쪽 바퀴 위(<var>R</var> = <var>b</var>/2)에 옵니다. 그다음 "직진"에 두고 오른쪽 바퀴 지름 오차를 1%로 올려 보세요. 엔코더 값은 똑같으니 오도메트리는 직진했다고 믿지만(주황), 실제 로봇은 왼쪽으로 휩니다(파랑). 5 m를 가는 동안 벌어지는 차이를 판독값에서 읽으세요.</p>
+
+  <h3>방향 오차가 위치 오차를 만든다</h3>
+  <p>오도메트리는 적분이므로 오차가 사라지지 않고 쌓입니다. 오차의 원인은 두 종류입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>종류</th><th>원인</th><th>성질</th><th>대책</th></tr></thead>
+    <tbody>
+      <tr><td>체계적 오차</td><td>바퀴 지름이 설정값과 다름, 좌우 지름 차이, 윤거 값 오차, 바퀴 정렬 불량</td><td>항상 같은 방향으로 쌓인다. 거리에 비례</td><td>캘리브레이션으로 대부분 제거 가능</td></tr>
+      <tr><td>비체계적 오차</td><td>바퀴 미끄러짐, 바닥의 턱과 요철, 급가속, 카펫</td><td>예측 불가. 가끔 크게 튄다</td><td>다른 센서와 융합(12장)</td></tr>
+    </tbody>
+  </table></div>
+  <p>그리고 가장 중요한 사실: <strong>위치 오차의 대부분은 방향 오차에서 나옵니다.</strong> 거리를 1% 틀리게 재면 10 m에서 10 cm 틀립니다. 그런데 방향이 단 1° 틀어진 채 10 m를 직진하면 옆으로 10 × sin 1° = 17 cm 어긋나고, 이 오차는 갈수록 커집니다. 위 코드의 마지막 결과처럼 좌우 바퀴 지름이 1%만 달라도 10 m 뒤에는 방향이 19° 틀어지고 옆으로 1.7 m 벗어납니다.</p>
+  <p>그래서 실무에서는 세 가지를 합니다. 첫째, <strong>캘리브레이션</strong>. 긴 직선을 달려 좌우 지름 비를, 제자리에서 여러 바퀴 돌려 윤거를 실측값으로 맞춥니다. 정사각형 경로를 시계·반시계 양방향으로 돌아 출발점과의 차이를 재는 UMBmark가 고전적인 절차입니다. 둘째, <strong>방향은 자이로에 맡깁니다</strong>. 자이로는 바퀴 미끄러짐의 영향을 받지 않아 짧은 시간의 회전을 훨씬 정확히 잽니다. 셋째, 그래도 남는 드리프트는 지도나 랜드마크를 보는 센서로 가끔 <strong>보정</strong>합니다. 둘째와 셋째가 12장의 주제입니다.</p>
+
+  <h3>다른 구동 방식도 같은 틀로 읽는다</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>구동 방식</th><th>입력</th><th>몸체 속도와의 관계</th><th>특징</th></tr></thead>
+    <tbody>
+      <tr><td>차동 구동</td><td><var>v</var><sub>L</sub>, <var>v</var><sub>R</sub></td><td><var>v</var> = 평균, <var>ω</var> = 차이/<var>b</var></td><td>제자리 회전 가능. 구조 단순</td></tr>
+      <tr><td>스키드 스티어(4륜·궤도)</td><td>좌우 바퀴열 속도</td><td>차동 구동과 같은 식, 단 "유효 윤거"는 실측</td><td>회전할 때 반드시 미끄러짐. 오도메트리 부정확</td></tr>
+      <tr><td>애커만(자동차형)</td><td>속도 <var>v</var>, 조향각 <var>δ</var></td><td><var>ω</var> = <var>v</var> tan <var>δ</var> / <var>L</var> &nbsp;(<var>L</var>: 축간 거리)</td><td>최소 회전 반지름 <var>L</var>/tan <var>δ</var><sub>max</sub>. 제자리 회전 불가</td></tr>
+      <tr><td>옴니·메카넘 휠</td><td>바퀴 3~4개 속도</td><td>(<var>v</var><sub>x</sub>, <var>v</var><sub>y</sub>, <var>ω</var>)를 모두 독립 제어</td><td>옆으로도 간다(홀로노믹). 롤러 미끄러짐이 큼</td></tr>
+    </tbody>
+  </table></div>
+  <p>애커만 식에서 조향각 하나로 차 전체를 대표하는 단순화를 <strong>자전거 모델</strong>(bicycle model)이라 부르며, 자율주행 제어의 출발점입니다. 어떤 구동 방식이든 "바퀴 명령 ↔ 몸체 속도"의 변환만 바뀔 뿐, 몸체 속도를 자세에 합성하는 오도메트리 부분은 그대로입니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>윤거를 도면 값으로 쓴다.</strong> 바퀴는 폭이 있고 접지점이 어디인지는 하중과 타이어에 따라 달라집니다. 유효 윤거는 제자리 회전 실험으로 구합니다. 윤거가 2% 틀리면 360° 돌 때 7° 틀립니다.</li>
+      <li><strong>속도를 적분한다.</strong> "속도 × 주기"로 거리를 구하면 주기 지터와 속도 추정 잡음이 그대로 들어옵니다. 엔코더 카운트 차이(거리)를 직접 쓰세요.</li>
+      <li><strong>카운터 오버플로.</strong> 16비트 카운터는 고속에서 몇 초면 넘칩니다. 부호 없는 뺄셈 후 부호 있는 타입으로 변환하는 관용구를 씁니다.</li>
+      <li><strong>오도메트리의 공분산을 0으로 둔다.</strong> 오도메트리 메시지에는 "얼마나 믿을 수 있는가"를 함께 실어야 합니다. 0으로 두면 융합 필터가 드리프트하는 오도메트리를 완벽하다고 믿습니다(12장).</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 8-1</b><span>윤거 0.4 m, 바퀴 반지름 0.1 m인 로봇에 <var>v</var> = 0.3 m/s, <var>ω</var> = 1.0 rad/s 명령이 왔습니다. 각 바퀴의 속도(m/s)와 각속도(rad/s)는?</span></summary>
+      <div class="sol"><p><var>v</var><sub>L</sub> = 0.3 − 1.0 × 0.2 = <span class="ans">0.1 m/s</span>, <var>v</var><sub>R</sub> = 0.3 + 0.2 = <span class="ans">0.5 m/s</span>. 바퀴 각속도는 반지름으로 나누어 <span class="ans">1 rad/s, 5 rad/s</span>. 회전 반지름은 0.3 m이고 왼쪽 바퀴는 중심에서 0.1 m 떨어진 작은 원을 돕니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 8-2</b><span>같은 로봇(윤거 0.4 m)이 제자리에서 왼쪽으로 90° 돌려면 각 바퀴는 얼마나 굴러야 하나요?</span></summary>
+      <div class="sol"><p>제자리 회전에서 각 바퀴는 반지름 <var>b</var>/2 = 0.2 m인 원을 돕니다. 90° = π/2 rad이므로 호의 길이 0.2 × π/2 = <span class="ans">0.314 m</span>. 오른쪽 바퀴는 앞으로 +0.314 m, 왼쪽 바퀴는 뒤로 −0.314 m.</p><p>검산: Δ<var>θ</var> = (0.314 − (−0.314))/0.4 = 1.571 rad = 90°.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 8-3</b><span>출발할 때 방향이 2° 틀어진 것을 모르고 5 m를 직진했습니다. 옆으로 얼마나 벗어났나요? 같은 5 m에서 거리 측정이 2% 틀렸다면 오차는?</span></summary>
+      <div class="sol"><p>방향 오차: 5 × sin 2° = <span class="ans">0.175 m</span>. 거리 오차: 5 × 0.02 = <span class="ans">0.10 m</span>. 2°는 사람 눈으로 알아채기 어려운 각도인데도 2% 거리 오차보다 영향이 큽니다. 그리고 방향 오차로 인한 옆 방향 오차는 계속 달리면 계속 커집니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 8-4</b><span>오른쪽 바퀴가 설정값보다 1% 큰 로봇(윤거 0.3 m)이 좌우 엔코더를 똑같이 굴려 "10 m 직진"을 했습니다. 실제 방향 변화와 옆으로 벗어난 거리를 원호 모델로 구하세요.</span></summary>
+      <div class="sol"><p>실제 이동: <var>d</var><sub>L</sub> = 10.0 m, <var>d</var><sub>R</sub> = 10.1 m. Δ<var>θ</var> = 0.1/0.3 = 0.333 rad = <span class="ans">19.1°</span>.</p><p>중심의 이동 거리 <var>d</var> = 10.05 m, 원의 반지름 <var>R</var> = <var>d</var>/Δ<var>θ</var> = 30.15 m. 옆으로 벗어난 거리 = <var>R</var>(1 − cos Δ<var>θ</var>) = 30.15 × (1 − cos 0.333) = <span class="ans">1.66 m</span>.</p><p>1%는 지름 100 mm 바퀴에서 1 mm입니다. 타이어 마모나 하중 차이로 충분히 생기는 값입니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li><var>v</var> = (<var>v</var><sub>R</sub> + <var>v</var><sub>L</sub>)/2, <var>ω</var> = (<var>v</var><sub>R</sub> − <var>v</var><sub>L</sub>)/<var>b</var>, 회전 반지름 <var>R</var> = <var>v</var>/<var>ω</var>.</li>
+      <li>유니사이클 모델: 보는 방향으로만 간다. 옆 방향 속도 0이 비홀로노믹 제약.</li>
+      <li>오도메트리 = 주기마다 (<var>d</var>, Δ<var>θ</var>)를 자세에 합성. 중간 방향 <var>θ</var> + Δ<var>θ</var>/2를 쓴다.</li>
+      <li>오차는 쌓인다. 방향 오차가 가장 해롭다. 캘리브레이션, 자이로, 외부 보정으로 대처.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li><var>ω</var> = (<var>v</var><sub>R</sub> − <var>v</var><sub>L</sub>)/<var>b</var>를 <var><b>ω</b></var> × <var><b>r</b></var>에서 유도할 수 있는가?</li>
+      <li>오도메트리 갱신이 자세의 "오른쪽 곱"인 이유는?</li>
+      <li>윤거 값이 실제보다 작게 설정되어 있으면 로봇은 회전을 실제보다 크게 믿는가, 작게 믿는가?</li>
+    </ul>
+  </div>
+  <p>Part II에서는 힘을 무시하고 "어떻게 움직이는가"만 다뤘습니다. 조인트 속도나 바퀴 속도를 원하는 대로 낼 수 있다고 가정한 것입니다. 실제로는 모터가 내는 것은 토크이고, 그 토크가 관성과 중력을 이기고 원하는 움직임을 만들어야 합니다. Part III는 그 이야기입니다.</p>
+
+  <div class="quiz" data-quiz="ch8"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch8" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

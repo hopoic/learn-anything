@@ -1,0 +1,203 @@
+<!-- ============ CH9 ============ -->
+<section class="chapter col" id="ch9">
+  <div class="eyebrow">Part III · 힘과 제어 — 9장</div>
+  <h2>동역학과 모터</h2>
+  <p class="goal">이 장을 마치면: 1링크 팔의 운동 방정식을 토크 균형으로 세우고 자세를 유지하는 데 필요한 토크를 계산할 수 있으며, 로봇 동역학의 일반형 <var>M</var><var class="ddt">q</var> + <var>C</var><var class="dt">q</var> + <var>g</var> = <var>τ</var>의 각 항이 무엇인지 설명할 수 있고, 모터 상수와 감속비로부터 필요한 전류와 출력축에서 느껴지는 관성을 구할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>7장(<var>τ</var> = <var>J</var><sup>T</sup><var>F</var>), 미분방정식을 한 걸음씩 푸는 법(<a href="../math-for-engineers/#ch7">수학 교본 7장</a>).</p>
+
+  <h3>기구학은 "어떻게 움직이나", 동역학은 "무엇이 그렇게 움직이게 하나"</h3>
+  <p>Part II에서는 조인트를 원하는 속도로 돌릴 수 있다고 가정했습니다. 실제 모터는 속도가 아니라 <strong>토크</strong>(회전시키는 힘)를 냅니다. 그 토크가 링크의 무게와 관성을 이기고 나서 남은 만큼만 가속도가 됩니다. 힘·토크와 운동의 관계를 다루는 것이 <strong>동역학</strong>(dynamics)입니다. 제어기를 설계하려면(10장) 제어 대상이 토크에 어떻게 반응하는지 알아야 합니다.</p>
+  <p>직선 운동의 뉴턴 법칙 <var>F</var> = <var>ma</var>에는 회전 운동의 짝이 하나씩 있습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>직선 운동</th><th>회전 운동</th><th>단위</th></tr></thead>
+    <tbody>
+      <tr><td>위치 <var>x</var></td><td>각도 <var>θ</var></td><td>m · rad</td></tr>
+      <tr><td>속도 <var>v</var> = <var class="dt">x</var></td><td>각속도 <var>ω</var> = <var class="dt">θ</var></td><td>m/s · rad/s</td></tr>
+      <tr><td>가속도 <var>a</var> = <var class="ddt">x</var></td><td>각가속도 <var>α</var> = <var class="ddt">θ</var></td><td>m/s² · rad/s²</td></tr>
+      <tr><td>힘 <var>F</var></td><td>토크 <var>τ</var> = 힘 × 팔 길이</td><td>N · N·m</td></tr>
+      <tr><td>질량 <var>m</var></td><td>관성 모멘트 <var>I</var></td><td>kg · kg·m²</td></tr>
+      <tr><td><var>F</var> = <var>m</var><var>a</var></td><td><var>τ</var> = <var>I</var><var>α</var></td><td></td></tr>
+      <tr><td>일률 <var>F</var><var>v</var></td><td>일률 <var>τ</var><var>ω</var></td><td>W</td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>관성 모멘트</strong> <var>I</var>는 "돌리기 어려운 정도"입니다. 질량과 달리 질량이 <strong>축에서 얼마나 멀리 있는가</strong>에 크게 좌우됩니다. 축에서 거리 <var>r</var>에 있는 질점 하나는 <var>I</var> = <var>m</var><var>r</var>²이고, 물체 전체는 이것을 모두 더한 것입니다. 거리의 <strong>제곱</strong>이라는 점이 중요합니다. 같은 1 kg이라도 축에서 두 배 멀면 네 배 돌리기 어렵습니다.</p>
+  <div class="eq"><var>I</var> = <span class="so"><span>&nbsp;</span><b>Σ</b><span><var>i</var></span></span> <var>m</var><sub><var>i</var></sub> <var>r</var><sub><var>i</var></sub>² &nbsp;&nbsp;·&nbsp;&nbsp; 끝에 축이 있는 균일한 막대: <var>I</var> = <span class="fr"><span>1</span><span>3</span></span> <var>m</var><var>L</var>² &nbsp;&nbsp;·&nbsp;&nbsp; 끝에 매단 질점: <var>I</var> = <var>m</var><var>L</var>²</div>
+
+  <h3>1링크 팔의 운동 방정식: 토크를 모두 더하면 <var>I</var><var class="ddt">θ</var></h3>
+  <p>모터 하나로 막대 하나를 돌리는 가장 단순한 로봇 팔을 생각합니다. 각도 <var>θ</var>는 5장처럼 수평(<var>x</var>축)에서 반시계로 잽니다. 막대에 걸리는 토크는 세 가지입니다.</p>
+  <ul>
+    <li><strong>모터 토크</strong> <var>τ</var>: 우리가 명령하는 값.</li>
+    <li><strong>중력 토크</strong>: 무게 <var>m</var><var>g</var>가 무게중심(축에서 <var>l</var><sub>c</sub>)에 아래로 걸립니다. 토크 = 힘 × 수평 거리 = <var>m</var><var>g</var> × <var>l</var><sub>c</sub> cos <var>θ</var>, 방향은 팔을 아래로(−) 돌리는 쪽. 팔이 수평(<var>θ</var> = 0)일 때 가장 크고 수직(<var>θ</var> = ±90°)일 때 0입니다.</li>
+    <li><strong>마찰 토크</strong>: 속도에 비례해 운동을 방해하는 점성 마찰 −<var>b</var><var class="dt">θ</var>로 근사합니다.</li>
+  </ul>
+  <div class="eq"><var>I</var> <var class="ddt">θ</var> = <var>τ</var> − <var>b</var> <var class="dt">θ</var> − <var>m</var> <var>g</var> <var>l</var><sub>c</sub> cos <var>θ</var></div>
+  <div class="say"><b>읽는 법</b> 관성 × 각가속도 = 모터가 미는 토크 − 마찰이 잡는 토크 − 중력이 끌어내리는 토크. 가만히 버티려면(가속도와 속도가 0) 모터 토크가 중력 토크와 정확히 같아야 한다.</div>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 버티는 토크와 놓쳤을 때의 가속도</span>
+    <p>질량 <var>m</var> = 2 kg, 길이 <var>L</var> = 0.5 m인 균일한 막대 팔입니다. 무게중심은 가운데(<var>l</var><sub>c</sub> = 0.25 m).</p>
+    <ol>
+      <li><strong>관성 모멘트.</strong> <var>I</var> = <var>m</var><var>L</var>²/3 = 2 × 0.25/3 = 0.167 kg·m².</li>
+      <li><strong>수평으로 버티는 토크.</strong> <var>m</var><var>g</var><var>l</var><sub>c</sub> cos 0° = 2 × 9.81 × 0.25 = <strong>4.9 N·m</strong>.</li>
+      <li><strong>60° 들어 올린 자세에서.</strong> 4.9 × cos 60° = 2.45 N·m. 자세에 따라 필요한 토크가 달라집니다.</li>
+      <li><strong>수평에서 모터가 꺼지면.</strong> <var class="ddt">θ</var> = −4.9/0.167 = −29.4 rad/s². 끝점의 가속도는 29.4 × 0.5 = 14.7 m/s²로, 자유낙하(9.81)보다 빠릅니다. 막대의 끝은 그냥 떨어지는 공보다 빨리 떨어집니다.</li>
+    </ol>
+  </div>
+  <p>이 식 하나에 로봇 제어가 어려운 이유가 이미 들어 있습니다. cos <var>θ</var> 때문에 <strong>비선형</strong>이고, 같은 모터 토크를 줘도 팔의 자세에 따라 반응이 다릅니다. 10장에서 이 식을 상대로 제어기를 설계합니다.</p>
+
+  <h3>링크가 여럿이면: <var>M</var>(<var>q</var>)<var class="ddt">q</var> + <var>C</var>(<var>q</var>, <var class="dt">q</var>)<var class="dt">q</var> + <var>g</var>(<var>q</var>) = <var>τ</var></h3>
+  <p>조인트가 <var>n</var>개인 로봇의 운동 방정식은 어떤 로봇이든 같은 모양으로 정리됩니다. <var><b>q</b></var>는 조인트 값을 모은 벡터입니다.</p>
+  <div class="eq"><var>M</var>(<var><b>q</b></var>) <var class="ddt"><b>q</b></var> + <var>C</var>(<var><b>q</b></var>, <var class="dt"><b>q</b></var>) <var class="dt"><b>q</b></var> + <var><b>g</b></var>(<var><b>q</b></var>) = <var><b>τ</b></var></div>
+  <div class="tbl"><table>
+    <thead><tr><th>항</th><th>이름</th><th>뜻</th><th>1링크 팔에서는</th></tr></thead>
+    <tbody>
+      <tr><td><var>M</var>(<var><b>q</b></var>)<var class="ddt"><b>q</b></var></td><td>관성(질량 행렬)</td><td>가속시키는 데 드는 토크. <var>M</var>은 자세에 따라 변하는 <var>n</var>×<var>n</var> 행렬이고, 비대각 원소는 "한 조인트를 가속하면 다른 조인트가 받는 반동"</td><td><var>I</var><var class="ddt">θ</var></td></tr>
+      <tr><td><var>C</var>(<var><b>q</b></var>, <var class="dt"><b>q</b></var>)<var class="dt"><b>q</b></var></td><td>원심력·코리올리</td><td>이미 움직이고 있어서 생기는 토크. 속도의 곱에 비례하므로 느릴 때는 작다</td><td>없음(조인트가 하나)</td></tr>
+      <tr><td><var><b>g</b></var>(<var><b>q</b></var>)</td><td>중력</td><td>그 자세로 가만히 버티는 데 드는 토크</td><td><var>m</var><var>g</var><var>l</var><sub>c</sub> cos <var>θ</var></td></tr>
+      <tr><td><var><b>τ</b></var></td><td>조인트 토크</td><td>모터가 내는 토크(여기에 마찰과 외력에 의한 토크가 더해짐)</td><td><var>τ</var> − <var>b</var><var class="dt">θ</var></td></tr>
+    </tbody>
+  </table></div>
+  <p>유도 과정(라그랑주 방법이나 뉴턴–오일러 재귀)은 이 책의 범위를 넘고, 실제로는 Pinocchio·RBDL·MuJoCo 같은 라이브러리가 URDF의 질량·관성 정보에서 자동으로 계산합니다. 엔지니어가 알아야 하는 것은 각 항의 성격입니다. 2링크 팔로 두 가지만 확인해 둡니다.</p>
+  <p><strong>관성은 자세에 따라 변합니다.</strong> 각 링크 끝에 질점 <var>m</var><sub>1</sub>, <var>m</var><sub>2</sub>가 달린 2링크 팔에서 어깨가 느끼는 관성 <var>M</var><sub>11</sub>은:</p>
+  <div class="eq"><var>M</var><sub>11</sub> = (<var>m</var><sub>1</sub> + <var>m</var><sub>2</sub>) <var>l</var><sub>1</sub>² + <var>m</var><sub>2</sub> <var>l</var><sub>2</sub>² + 2 <var>m</var><sub>2</sub> <var>l</var><sub>1</sub> <var>l</var><sub>2</sub> cos <var>θ</var><sub>2</sub></div>
+  <p>팔을 쭉 펴면(cos <var>θ</var><sub>2</sub> = 1) <var>m</var><sub>1</sub><var>l</var><sub>1</sub>² + <var>m</var><sub>2</sub>(<var>l</var><sub>1</sub> + <var>l</var><sub>2</sub>)²로 가장 크고, 완전히 접으면 <var>m</var><sub>1</sub><var>l</var><sub>1</sub>² + <var>m</var><sub>2</sub>(<var>l</var><sub>1</sub> − <var>l</var><sub>2</sub>)²로 가장 작습니다. 피겨 선수가 팔을 접으면 빨리 도는 것과 같은 이유입니다. 어깨 모터 입장에서는 팔꿈치 각도에 따라 부하가 몇 배씩 달라지므로, 한 자세에서 잘 맞춘 제어 게인이 다른 자세에서는 진동하거나 굼뜰 수 있습니다.</p>
+  <p><strong>중력 항은 7장의 <var>τ</var> = <var>J</var><sup>T</sup><var>F</var>로 구할 수 있습니다.</strong> 각 질량이 받는 무게를 받쳐 주는 힘 (0, <var>m</var><sub><var>i</var></sub><var>g</var>)를 그 질량 위치의 자코비안 전치로 조인트 토크로 옮겨 더하면 됩니다.</p>
+  <div class="eq"><var>g</var><sub>1</sub> = (<var>m</var><sub>1</sub> + <var>m</var><sub>2</sub>) <var>g</var> <var>l</var><sub>1</sub> cos <var>θ</var><sub>1</sub> + <var>m</var><sub>2</sub> <var>g</var> <var>l</var><sub>2</sub> cos(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>), &nbsp;&nbsp; <var>g</var><sub>2</sub> = <var>m</var><sub>2</sub> <var>g</var> <var>l</var><sub>2</sub> cos(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>)</div>
+  <p>읽어 보면 당연한 식입니다. 팔꿈치 토크 <var>g</var><sub>2</sub>는 끝 질량의 무게 × 팔꿈치에서의 수평 거리, 어깨 토크 <var>g</var><sub>1</sub>은 두 질량 각각의 무게 × 어깨에서의 수평 거리의 합입니다.</p>
+  <p>이 방정식은 두 방향으로 쓰입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>이름</th><th>주어진 것 → 구하는 것</th><th>식</th><th>쓰는 곳</th></tr></thead>
+    <tbody>
+      <tr><td>순동역학</td><td>토크 → 가속도</td><td><var class="ddt"><b>q</b></var> = <var>M</var><sup>−1</sup>(<var><b>τ</b></var> − <var>C</var><var class="dt"><b>q</b></var> − <var><b>g</b></var>)</td><td>시뮬레이터(Gazebo, MuJoCo, Isaac)</td></tr>
+      <tr><td>역동역학</td><td>원하는 가속도 → 필요한 토크</td><td><var><b>τ</b></var> = <var>M</var><var class="ddt"><b>q</b></var> + <var>C</var><var class="dt"><b>q</b></var> + <var><b>g</b></var></td><td>제어기의 피드포워드, 중력 보상(10장)</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>시뮬레이터는 순동역학을 한 걸음씩 적분한다</h3>
+  <p>시뮬레이션은 수학 교본 7장에서 배운 것 그대로입니다. 지금 상태에서 가속도를 계산하고, 짧은 시간 <var>dt</var>만큼 속도와 위치를 갱신하기를 반복합니다. 갱신 순서에 따라 결과가 크게 달라진다는 점만 주의하면 됩니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>방법</th><th>한 걸음</th><th>성질</th></tr></thead>
+    <tbody>
+      <tr><td>명시적 오일러</td><td>위치 ← 위치 + <strong>옛</strong> 속도 × <var>dt</var>, &nbsp;속도 ← 속도 + 가속도 × <var>dt</var></td><td>에너지가 조금씩 늘어난다. 마찰이 없으면 진자가 점점 크게 흔들리다 발산</td></tr>
+      <tr><td>반암시적(심플렉틱) 오일러</td><td>속도 ← 속도 + 가속도 × <var>dt</var>, &nbsp;위치 ← 위치 + <strong>새</strong> 속도 × <var>dt</var></td><td>계산량은 같은데 에너지가 오래 보존된다. 물리 엔진의 기본값</td></tr>
+    </tbody>
+  </table></div>
+  <py file="dynamics.py" check>
+import numpy as np
+
+G = 9.81
+m, L = 2.0, 0.5                 # uniform rod
+I, lc = m * L**2 / 3, L / 2
+
+def accel(theta, omega, tau, b=0.0):
+    """Forward dynamics of the 1-link arm (theta measured from the horizontal)."""
+    return (tau - b * omega - m * G * lc * np.cos(theta)) / I
+
+def energy(theta, omega):
+    return 0.5 * I * omega**2 + m * G * lc * np.sin(theta)    # kinetic + potential
+
+print("I = %.4f kg m^2, holding torque at horizontal = %.3f N m" % (I, m * G * lc))
+print("released from horizontal: %.2f rad/s^2, tip accel %.2f m/s^2" % (accel(0, 0, 0), accel(0, 0, 0) * L))
+
+# Free swing from the horizontal for 10 s with no friction: total energy should stay at 0
+dt, steps = 0.001, 10000
+for name in ("explicit euler     ", "semi-implicit euler"):
+    th, om = 0.0, 0.0
+    for _ in range(steps):
+        a = accel(th, om, 0.0)
+        if name.startswith("explicit"):
+            th, om = th + om * dt, om + a * dt          # position uses the OLD velocity
+        else:
+            om = om + a * dt                             # velocity first ...
+            th = th + om * dt                            # ... then position uses the NEW velocity
+    print("%s: energy drift after 10 s = %+.4f J" % (name, energy(th, om) - energy(0, 0)))
+
+# Two-link arm with point masses at the link ends: gravity torques two ways
+m1, m2, l1, l2 = 1.0, 1.0, 0.5, 0.5
+q = np.radians([30.0, 45.0])
+c1, c12 = np.cos(q[0]), np.cos(q[0] + q[1])
+s1, s12 = np.sin(q[0]), np.sin(q[0] + q[1])
+g_formula = np.array([(m1 + m2) * G * l1 * c1 + m2 * G * l2 * c12, m2 * G * l2 * c12])
+J_elbow = np.array([[-l1 * s1, 0.0], [l1 * c1, 0.0]])
+J_tip = np.array([[-l1 * s1 - l2 * s12, -l2 * s12], [l1 * c1 + l2 * c12, l2 * c12]])
+g_jacobian = J_elbow.T @ [0, m1 * G] + J_tip.T @ [0, m2 * G]
+print("gravity torques:", np.round(g_formula, 4), " via J^T F:", np.round(g_jacobian, 4))
+
+# Inertia seen by the shoulder, stretched vs folded
+M11 = lambda t2: (m1 + m2) * l1**2 + m2 * l2**2 + 2 * m2 * l1 * l2 * np.cos(t2)
+print("M11 stretched = %.3f, at 90 deg = %.3f, folded = %.3f kg m^2" % (M11(0), M11(np.pi / 2), M11(np.pi)))
+  </py>
+  <p>두 적분법의 차이를 숫자로 확인했습니다. 시뮬레이션에서 로봇이 이유 없이 떨리거나 튀어 오르면 대개 걸음 <var>dt</var>가 너무 크거나(딱딱한 접촉, 높은 게인) 적분 순서가 문제입니다. 그리고 어깨가 느끼는 관성은 편 자세와 접은 자세에서 5배 차이가 납니다.</p>
+  <div class="call sys"><span class="lab">시뮬레이터를 쓸 때</span>
+    <p>MuJoCo나 Gazebo는 위 계산을 수십~수백 개의 강체, 접촉, 마찰까지 포함해 매 걸음 수행합니다. 시뮬레이터의 결과는 넣어 준 모델만큼만 정확합니다. 링크의 질량·무게중심·관성(URDF의 <code>&lt;inertial&gt;</code>), 조인트 마찰과 감쇠, 모터의 토크 한계, 감속기의 반사 관성(아래)을 실제와 맞춰야 "시뮬레이션에서는 됐는데 실물에서는 안 된다"가 줄어듭니다. 이 차이를 sim-to-real 간극이라고 부릅니다.</p>
+  </div>
+
+  <h3>모터와 감속기: 전류가 토크가 되고, 감속비가 토크와 관성을 바꾼다</h3>
+  <p>조인트 토크는 결국 모터에서 나옵니다. 로봇에 쓰는 전기 모터(브러시리스 DC)의 동작은 두 줄로 요약됩니다.</p>
+  <div class="eq"><var>τ</var><sub>m</sub> = <var>K</var><sub>t</sub> <var>i</var> &nbsp;&nbsp;(토크는 전류에 비례) &nbsp;&nbsp;·&nbsp;&nbsp; <var>V</var><sub>emf</sub> = <var>K</var><sub>e</sub> <var>ω</var><sub>m</sub> &nbsp;&nbsp;(돌면 속도에 비례하는 역기전력이 생김)</div>
+  <p>첫 줄 덕분에 "토크 제어"는 실제로는 "전류 제어"입니다. 1장 표의 가장 안쪽 고리가 그것입니다. 둘째 줄은 속도의 한계를 정합니다. 빨리 돌수록 역기전력이 전원 전압을 갉아먹어 전류를 밀어 넣을 수 없게 되므로, 모터가 낼 수 있는 최대 토크는 속도가 오를수록 줄어듭니다.</p>
+  <p>모터는 빠르고 약합니다(수천 rpm, 1 N·m 미만). 로봇 조인트는 느리고 강해야 합니다. 그 사이를 <strong>감속기</strong>가 잇습니다. 감속비 <var>N</var>(모터가 <var>N</var>바퀴 돌 때 출력축이 1바퀴)과 효율 <var>η</var>에 대해:</p>
+  <div class="tbl"><table>
+    <thead><tr><th>양</th><th>출력축에서</th><th>뜻</th></tr></thead>
+    <tbody>
+      <tr><td>속도</td><td><var>ω</var><sub>out</sub> = <var>ω</var><sub>m</sub> / <var>N</var></td><td><var>N</var>배 느려진다</td></tr>
+      <tr><td>토크</td><td><var>τ</var><sub>out</sub> = <var>η</var> <var>N</var> <var>τ</var><sub>m</sub></td><td><var>N</var>배 세진다(효율만큼 손실)</td></tr>
+      <tr><td>모터 회전자의 관성</td><td><var>I</var><sub>반사</sub> = <var>N</var>² <var>I</var><sub>m</sub></td><td>출력축에서 보면 <strong><var>N</var>의 제곱</strong>배로 보인다</td></tr>
+      <tr><td>엔코더 분해능</td><td><var>N</var>배 정밀</td><td>1장의 예제</td></tr>
+    </tbody>
+  </table></div>
+  <p>셋째 줄의 <strong>반사 관성</strong>(reflected inertia)이 로봇 설계와 제어에 큰 영향을 줍니다. 출력축을 가속하려면 모터 회전자는 <var>N</var>배의 각가속도로 돌아야 하고, 그 토크가 다시 <var>N</var>배로 전달되므로 <var>N</var> × <var>N</var>입니다. 감속비가 100이면 손톱만 한 회전자의 관성이 만 배가 되어 링크의 관성보다 커지는 일이 흔합니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 2 · 모터 고르기</span>
+    <p>예제 1의 팔(버티는 토크 4.9 N·m, 링크 관성 0.167 kg·m²)을 토크 상수 <var>K</var><sub>t</sub> = 0.05 N·m/A, 회전자 관성 <var>I</var><sub>m</sub> = 2 × 10<sup>−5</sup> kg·m²인 모터와 50:1 감속기(효율 0.8)로 구동합니다.</p>
+    <ol>
+      <li><strong>전류 1 A당 출력 토크.</strong> 0.8 × 50 × 0.05 = 2.0 N·m/A.</li>
+      <li><strong>수평으로 버티는 전류.</strong> 4.9 / 2.0 = <strong>2.45 A</strong>. 움직이지 않아도 계속 흐르고 전부 열이 됩니다.</li>
+      <li><strong>반사 관성.</strong> 50² × 2 × 10<sup>−5</sup> = 0.05 kg·m². 링크 관성 0.167의 30%입니다.</li>
+      <li><strong>출력축 전체 관성.</strong> 0.167 + 0.05 = 0.217 kg·m². 제어기가 상대하는 것은 이 값입니다.</li>
+      <li><strong>감속비를 100으로 올리면.</strong> 버티는 전류는 절반(1.23 A)이 되지만 반사 관성은 0.2 kg·m²로 링크보다 커지고, 최대 속도는 절반이 됩니다.</li>
+    </ol>
+  </div>
+  <p>감속비 선택은 성격이 다른 두 로봇을 만듭니다. <strong>감속비가 큰</strong>(100:1 안팎) 산업용 팔은 반사 관성이 지배적이라 자세에 따른 관성 변화와 조인트 사이의 간섭이 상대적으로 작아집니다. 덕분에 조인트마다 독립된 단순한 제어기로도 잘 움직입니다. 대신 밖에서 밀어도 잘 돌아가지 않고(역구동이 어려움) 충돌에 딱딱합니다. <strong>감속비가 작은</strong>(6~10:1) 준직구동 방식은 전류로 토크를 정확히 제어할 수 있고 충격을 부드럽게 받아서 보행 로봇과 협동 로봇에 쓰이지만, 링크의 동역학이 그대로 드러나므로 이 장의 방정식을 제어기 안에서 직접 계산해야 합니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>무게중심 대신 링크 길이를 쓴다.</strong> 중력 토크의 팔 길이는 축에서 무게중심까지(<var>l</var><sub>c</sub>)입니다. 끝에 달린 짐은 <var>L</var>, 균일한 링크 자신은 <var>L</var>/2.</li>
+      <li><strong>정격 토크와 최대 토크를 혼동한다.</strong> 연속으로 낼 수 있는 토크는 발열이 정하고, 최대 토크는 짧은 시간만 가능합니다. 팔을 뻗고 오래 버티는 자세는 연속 정격으로 계산해야 합니다.</li>
+      <li><strong>반사 관성을 모델에서 빼먹는다.</strong> URDF의 링크 관성만 넣고 회전자 관성(MuJoCo의 <code>armature</code>)을 빼면 시뮬레이션의 로봇이 실물보다 훨씬 가볍게 반응합니다.</li>
+      <li><strong>마찰을 점성 마찰로만 생각한다.</strong> 실제 감속기에는 움직이기 시작할 때 넘어야 하는 정지 마찰이 있어서, 아주 작은 토크 명령에는 반응하지 않고 느린 속도에서 끊기듯 움직입니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 9-1</b><span>예제 1의 팔(2 kg, 0.5 m) 끝에 1 kg짜리 짐을 달았습니다. 수평으로 버티는 토크는? 60° 들어 올린 자세에서는?</span></summary>
+      <div class="sol"><p>짐의 팔 길이는 <var>L</var> = 0.5 m: 1 × 9.81 × 0.5 = 4.9 N·m. 링크 자체 4.9 N·m와 더해 <span class="ans">9.81 N·m</span>. 질량은 50% 늘었는데 토크는 두 배입니다. 끝에 달린 질량이 가장 비쌉니다.</p><p>60°에서는 cos 60° = 0.5를 곱해 <span class="ans">4.9 N·m</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 9-2</b><span>연습 9-1에서 짐을 단 뒤의 관성 모멘트는? 최대 출력 토크가 20 N·m인 조인트가 수평 자세에서 위로 낼 수 있는 최대 각가속도는? (마찰과 반사 관성 무시)</span></summary>
+      <div class="sol"><p><var>I</var> = 0.167 + 1 × 0.5² = <span class="ans">0.417 kg·m²</span>. 짐 하나가 관성을 2.5배로 만듭니다.</p><p>가속에 쓸 수 있는 토크 = 20 − 9.81 = 10.19 N·m. <var class="ddt">θ</var> = 10.19 / 0.417 = <span class="ans">24.5 rad/s²</span>. 토크의 절반이 중력을 버티는 데 쓰입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 9-3</b><span>정격 3000 rpm, 정격 토크 0.3 N·m인 모터에 100:1 감속기(효율 0.75)를 달았습니다. 출력축의 속도(rad/s)와 토크는? 회전자 관성이 3 × 10<sup>−5</sup> kg·m²이면 반사 관성은?</span></summary>
+      <div class="sol"><p>속도: 3000 rpm = 314 rad/s → 314/100 = <span class="ans">3.14 rad/s</span>(초당 180°). 토크: 0.75 × 100 × 0.3 = <span class="ans">22.5 N·m</span>. 반사 관성: 100² × 3 × 10<sup>−5</sup> = <span class="ans">0.3 kg·m²</span>. 예제의 링크(0.167)보다 큽니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 9-4</b><span><var>m</var><sub>1</sub> = <var>m</var><sub>2</sub> = 1 kg, <var>l</var><sub>1</sub> = <var>l</var><sub>2</sub> = 0.5 m인 질점 2링크 팔에서 어깨가 느끼는 관성 <var>M</var><sub>11</sub>을 팔을 편 자세, 직각 자세, 접은 자세에 대해 구하세요.</span></summary>
+      <div class="sol"><p>식에 대입: (1 + 1) × 0.25 + 1 × 0.25 + 2 × 1 × 0.5 × 0.5 × cos <var>θ</var><sub>2</sub> = 0.75 + 0.5 cos <var>θ</var><sub>2</sub>.</p><p>편 자세 <span class="ans">1.25</span>, 직각 <span class="ans">0.75</span>, 접은 자세 <span class="ans">0.25 kg·m²</span>. 같은 토크로 5배 다른 가속도가 나옵니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li><var>τ</var> = <var>I</var><var>α</var>. 관성 모멘트는 Σ<var>m</var><var>r</var>², 축에서 먼 질량이 제곱으로 비싸다.</li>
+      <li>1링크 팔: <var>I</var><var class="ddt">θ</var> = <var>τ</var> − <var>b</var><var class="dt">θ</var> − <var>m</var><var>g</var><var>l</var><sub>c</sub> cos <var>θ</var>. 일반형: <var>M</var><var class="ddt">q</var> + <var>C</var><var class="dt">q</var> + <var>g</var> = <var>τ</var>.</li>
+      <li>순동역학은 시뮬레이션, 역동역학은 피드포워드. 적분은 반암시적 오일러.</li>
+      <li>모터: <var>τ</var> = <var>K</var><sub>t</sub><var>i</var>. 감속기: 토크 ×<var>N</var>, 속도 ÷<var>N</var>, 회전자 관성 ×<var>N</var>².</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>팔을 수직으로 세우면 왜 버티는 토크가 0인가? 그 자세는 안정한가?</li>
+      <li><var>M</var>, <var>C</var>, <var>g</var> 각 항을 "무엇 때문에 드는 토크"인지 한 마디씩으로 말할 수 있는가?</li>
+      <li>반사 관성이 <var>N</var>이 아니라 <var>N</var>²에 비례하는 이유는?</li>
+    </ul>
+  </div>
+  <p>이제 로봇이 토크에 어떻게 반응하는지 식으로 알게 됐습니다. 다음 장에서는 방향을 뒤집습니다. 원하는 각도로 가게 하려면 매 순간 얼마의 토크를 줘야 하는가. 측정값을 보고 명령을 고치는 피드백 제어입니다.</p>
+
+  <div class="quiz" data-quiz="ch9"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch9" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

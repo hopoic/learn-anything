@@ -1,0 +1,198 @@
+<!-- ============ CH11 ============ -->
+<section class="chapter col" id="ch11">
+  <div class="eyebrow">Part III · 힘과 제어 — 11장</div>
+  <h2>궤적 생성</h2>
+  <p class="goal">이 장을 마치면: 경로와 궤적의 차이를 말할 수 있고, 정지에서 정지까지 가는 3차·5차 다항식 궤적과 사다리꼴 속도 프로파일을 직접 계산해 최대 속도·가속도 제한을 만족하는지 판정할 수 있으며, 여러 조인트를 동기화하는 법과 조인트 공간·작업 공간 궤적의 차이를 설명할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>위치·속도·가속도의 미분 관계(<a href="../math-for-engineers/#ch5">수학 교본 5장</a>, <a href="../math-for-engineers/#ch6">6장</a>), 10장.</p>
+
+  <h3>경로는 "어디를", 궤적은 "언제 어디를"</h3>
+  <p>두 낱말을 구분합니다. <strong>경로</strong>(path)는 지나갈 점들의 모양, 기하입니다. 시간이 없습니다. <strong>궤적</strong>(trajectory)은 경로에 시간을 입힌 것, 즉 매 순간의 목표 위치 <var>q</var><sub>d</sub>(<var>t</var>)입니다. 궤적을 미분하면 목표 속도와 목표 가속도가 나옵니다.</p>
+  <p>10장의 벤치에서는 목표를 0°에서 45°로 한순간에 바꿨습니다. 이것은 "0초 만에 45°를 이동하라"는, 무한한 속도와 가속도를 요구하는 명령입니다. 제어기는 불가능한 요구 앞에서 할 수 있는 최대 토크를 쏟아붓고, 그 결과가 토크 포화, 오버슈트, 진동, 그리고 감속기의 수명 단축입니다. 게인을 낮춰 이 문제를 가리면 이번에는 정밀도를 잃습니다.</p>
+  <p>올바른 해법은 제어기에게 <strong>따라갈 수 있는 목표</strong>를 주는 것입니다. 궤적은 로봇의 한계 안에 있어야 합니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>한계</th><th>어디서 오나</th><th>궤적이 지켜야 할 것</th></tr></thead>
+    <tbody>
+      <tr><td>최대 속도 <var>v</var><sub>max</sub></td><td>모터의 최대 회전수, 역기전력(9장), 안전 규정</td><td>|<var class="dt">q</var><sub>d</sub>| ≤ <var>v</var><sub>max</sub></td></tr>
+      <tr><td>최대 가속도 <var>a</var><sub>max</sub></td><td>모터의 최대 토크 ÷ 관성(<var>τ</var> = <var>I</var><var>α</var>), 바퀴의 접지력</td><td>|<var class="ddt">q</var><sub>d</sub>| ≤ <var>a</var><sub>max</sub></td></tr>
+      <tr><td>가속도의 변화율(저크)</td><td>구조의 탄성, 실려 있는 짐, 승차감</td><td>가속도가 계단처럼 튀지 않을 것</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>정지에서 정지까지: 조건의 수가 다항식의 차수를 정한다</h3>
+  <p>가장 기본이 되는 문제는 "지금 멈춰 있는 조인트를 <var>T</var>초 뒤에 거리 <var>D</var>만큼 떨어진 곳에 멈춰 세운다"입니다. 다항식으로 풀 때의 원리는 단순합니다. <strong>만족시킬 조건이 몇 개인지 세고, 그만큼의 계수를 가진 다항식을 쓴다.</strong></p>
+  <p>조건이 네 개(시작 위치, 끝 위치, 시작 속도 0, 끝 속도 0)이면 계수 네 개짜리 3차 다항식입니다. 시간을 0에서 1로 정규화한 <var>s</var> = <var>t</var>/<var>T</var>로 쓰면 깔끔합니다.</p>
+  <div class="eq"><var>q</var>(<var>t</var>) = <var>q</var><sub>0</sub> + <var>D</var> (3<var>s</var>² − 2<var>s</var>³), &nbsp;&nbsp; <var>s</var> = <var>t</var>/<var>T</var> <small>검산: <var>s</var> = 0이면 <var>q</var><sub>0</sub>, <var>s</var> = 1이면 <var>q</var><sub>0</sub> + <var>D</var>(3 − 2) = <var>q</var><sub>0</sub> + <var>D</var>. 미분 6<var>s</var> − 6<var>s</var>²은 <var>s</var> = 0, 1에서 0</small></div>
+  <p>이것을 미분하면 속도와 가속도이고, 최댓값이 궤적이 한계를 넘는지 판정하는 숫자입니다.</p>
+  <div class="eq">속도: <var class="dt">q</var> = <span class="fr"><span><var>D</var></span><span><var>T</var></span></span> (6<var>s</var> − 6<var>s</var>²), 최대 <strong>1.5 <var>D</var>/<var>T</var></strong> (가운데) &nbsp;&nbsp;·&nbsp;&nbsp; 가속도: <var class="ddt">q</var> = <span class="fr"><span><var>D</var></span><span><var>T</var>²</span></span> (6 − 12<var>s</var>), 최대 <strong>6 <var>D</var>/<var>T</var>²</strong> (양 끝)</div>
+  <p>3차 궤적에는 흠이 하나 있습니다. 가속도가 출발 순간에 0에서 6<var>D</var>/<var>T</var>²로, 도착 순간에 다시 0으로 <strong>계단처럼 뜁니다</strong>. 토크가 순간적으로 바뀌므로 구조를 망치로 툭 치는 것과 같아서 잔진동을 남깁니다. 시작과 끝의 가속도도 0이라는 조건 두 개를 더하면 조건이 여섯 개, 5차 다항식이 됩니다.</p>
+  <div class="eq"><var>q</var>(<var>t</var>) = <var>q</var><sub>0</sub> + <var>D</var> (10<var>s</var>³ − 15<var>s</var><sup>4</sup> + 6<var>s</var><sup>5</sup>) <small>최대 속도 <strong>1.875 <var>D</var>/<var>T</var></strong>, 최대 가속도 <strong>5.77 <var>D</var>/<var>T</var>²</strong>. 가속도가 0에서 시작해 0으로 끝난다</small></div>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 3차 궤적을 숫자로</span>
+    <p>조인트를 2초 동안 1 rad 움직입니다(<var>q</var><sub>0</sub> = 0, <var>D</var> = 1, <var>T</var> = 2).</p>
+    <ol>
+      <li><var>s</var> = <var>t</var>/2를 넣어 정리: <var>q</var>(<var>t</var>) = 3(<var>t</var>/2)² − 2(<var>t</var>/2)³ = 0.75<var>t</var>² − 0.25<var>t</var>³.</li>
+      <li>미분: 속도 <var class="dt">q</var> = 1.5<var>t</var> − 0.75<var>t</var>², 가속도 <var class="ddt">q</var> = 1.5 − 1.5<var>t</var>.</li>
+      <li>중간 시각 <var>t</var> = 1: 위치 0.75 − 0.25 = 0.5(정확히 절반), 속도 1.5 − 0.75 = <strong>0.75 rad/s</strong>(= 1.5 × 1/2), 가속도 0.</li>
+      <li>출발 순간의 가속도: <strong>1.5 rad/s²</strong>(= 6 × 1/2²). 도착 순간 −1.5 rad/s².</li>
+      <li>판정: 이 조인트의 한계가 <var>v</var><sub>max</sub> = 1 rad/s, <var>a</var><sub>max</sub> = 2 rad/s²라면 둘 다 만족합니다. 더 빨리 가고 싶다면 <var>T</var>를 줄이되, 속도 조건 1.5/<var>T</var> ≤ 1에서 <var>T</var> ≥ 1.5 s, 가속도 조건 6/<var>T</var>² ≤ 2에서 <var>T</var> ≥ 1.73 s. 더 엄격한 쪽인 <strong>1.73 s</strong>가 이 궤적으로 낼 수 있는 가장 빠른 시간입니다.</li>
+    </ol>
+  </div>
+
+  <h3>사다리꼴 속도 프로파일: 한계까지 가속하고, 순항하고, 감속한다</h3>
+  <p>산업 현장에서 가장 많이 쓰는 방식은 다항식이 아니라 <strong>사다리꼴 속도 프로파일</strong>입니다. 최대 가속도로 가속하고, 최대 속도에 닿으면 등속으로 가고, 최대 가속도로 감속해 섭니다. 속도–시간 그래프가 사다리꼴이라 붙은 이름입니다. 속도와 가속도 한계를 끝까지 쓰므로 같은 한계에서 <strong>가장 빨리</strong> 도착합니다.</p>
+  <div class="eq">가속 시간 <var>t</var><sub>a</sub> = <span class="fr"><span><var>v</var><sub>max</sub></span><span><var>a</var><sub>max</sub></span></span>, &nbsp;&nbsp; 가속 중 이동 거리 <var>d</var><sub>a</sub> = <span class="fr"><span><var>v</var><sub>max</sub>²</span><span>2<var>a</var><sub>max</sub></span></span>, &nbsp;&nbsp; 전체 시간 <var>T</var> = <span class="fr"><span><var>D</var></span><span><var>v</var><sub>max</sub></span></span> + <span class="fr"><span><var>v</var><sub>max</sub></span><span><var>a</var><sub>max</sub></span></span></div>
+  <p>이동 거리가 짧아서 최대 속도에 닿기 전에 감속을 시작해야 하면(<var>D</var> &lt; <var>v</var><sub>max</sub>²/<var>a</var><sub>max</sub>) 사다리꼴이 <strong>삼각형</strong>이 됩니다. 이때는 절반을 가속하고 절반을 감속합니다.</p>
+  <div class="eq">삼각형: 정점 속도 <var>v</var><sub>peak</sub> = √<span class="rt"><var>D</var> <var>a</var><sub>max</sub></span>, &nbsp;&nbsp; <var>T</var> = 2 √<span class="rt"><var>D</var> / <var>a</var><sub>max</sub></span></div>
+  <div class="work"><span class="lab">손으로 따라 풀기 2 · 같은 한계에서 세 궤적 비교</span>
+    <p><var>D</var> = 1 rad, <var>v</var><sub>max</sub> = 1 rad/s, <var>a</var><sub>max</sub> = 2 rad/s².</p>
+    <ol>
+      <li><strong>사다리꼴인가 삼각형인가.</strong> <var>v</var><sub>max</sub>²/<var>a</var><sub>max</sub> = 0.5 &lt; 1이므로 사다리꼴.</li>
+      <li><strong>사다리꼴.</strong> 가속 0.5 s 동안 0.25 rad, 감속도 같으므로 순항 구간은 1 − 0.5 = 0.5 rad, 0.5 s. 전체 <var>T</var> = 0.5 + 0.5 + 0.5 = <strong>1.5 s</strong>.</li>
+      <li><strong>3차.</strong> 예제 1에서 구한 대로 <strong>1.73 s</strong>(가속도 한계가 걸림).</li>
+      <li><strong>5차.</strong> 속도 조건 1.875/<var>T</var> ≤ 1에서 <var>T</var> ≥ 1.875 s, 가속도 조건 5.77/<var>T</var>² ≤ 2에서 <var>T</var> ≥ 1.70 s. 엄격한 쪽 <strong>1.875 s</strong>(속도 한계가 걸림).</li>
+    </ol>
+    <p>매끄러울수록 느립니다. 사다리꼴은 가장 빠르지만 가속도가 네 번 계단처럼 뛰고, 5차는 가장 부드럽지만 25% 더 걸립니다.</p>
+  </div>
+  <p>사다리꼴의 가속도 계단을 없애려고 가속도 자체를 사다리꼴로 만든 것이 <strong>S-커브</strong>(저크 제한) 프로파일이며, 정밀 스테이지와 엘리베이터, 승객이 타는 로봇에서 씁니다.</p>
+
+  <div class="bench" id="trajBench">
+    <header><b>실습 벤치 11-A · 궤적 프로파일 비교</b><span>TRAJECTORY</span></header>
+    <div class="body">
+      <div class="row" style="margin-bottom:10px"><span class="seg" id="tjKind" role="group" aria-label="궤적 종류"><button type="button" data-v="trap" aria-pressed="true">사다리꼴</button><button type="button" data-v="cubic" aria-pressed="false">3차 다항식</button><button type="button" data-v="quintic" aria-pressed="false">5차 다항식</button></span></div>
+      <div class="ctls">
+        <div class="ctl"><label for="tjD">이동 거리 D (rad)</label><output id="oTjD"></output><input type="range" id="tjD" min="0.1" max="3" step="0.05" value="1"></div>
+        <div class="ctl"><label for="tjV">속도 한계 v_max (rad/s)</label><output id="oTjV"></output><input type="range" id="tjV" min="0.2" max="3" step="0.05" value="1"></div>
+        <div class="ctl"><label for="tjA">가속도 한계 a_max (rad/s²)</label><output id="oTjA"></output><input type="range" id="tjA" min="0.5" max="10" step="0.1" value="2"></div>
+      </div>
+      <svg class="plot" id="tjSvg" viewBox="0 0 600 420" role="img" aria-label="위치, 속도, 가속도의 시간 그래프"></svg>
+      <div class="legend"><span><i style="background:var(--accent)"></i>위치</span><span><i style="background:var(--signal)"></i>속도</span><span><i style="background:var(--bad)"></i>가속도</span><span><i style="background:var(--muted)"></i>한계선</span></div>
+      <div class="readout"><div><small>걸리는 시간 T</small><b id="tjT">—</b></div><div><small>최대 속도</small><b id="tjPv">—</b></div><div><small>최대 가속도</small><b id="tjPa">—</b></div><div><small>어느 한계가 시간을 정하나</small><b id="tjLim">—</b></div></div>
+      <div class="status g" id="tjNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>벤치는 주어진 한계 안에서 각 방식이 낼 수 있는 가장 짧은 시간을 계산해 그립니다. 세 방식을 번갈아 눌러 가속도 그래프의 모양(계단, 직선, 매끄러운 곡선)을 비교하세요. 그리고 사다리꼴에서 이동 거리를 0.5 아래로 줄여 삼각형으로 바뀌는 순간을 찾아보세요. 짧은 이동에서는 속도 한계가 의미가 없고 가속도 한계만 시간을 정합니다.</p>
+
+  <h3>조인트가 여럿일 때: 동기화, 그리고 어느 공간에서 보간할 것인가</h3>
+  <p>6축 팔의 조인트는 이동 거리도 한계도 제각각입니다. 각자 가장 빠른 궤적으로 움직이면 어떤 조인트는 먼저 도착해 서 있고 팔 전체의 움직임이 삐뚤빼뚤해집니다. 그래서 <strong>동기화</strong>합니다. 모든 조인트에 대해 최소 시간을 구한 뒤 <strong>가장 느린 조인트의 시간</strong>을 공통 <var>T</var>로 삼고, 나머지는 그 시간에 맞춰 느슨하게 움직입니다. 모든 조인트가 같은 <var>s</var>(<var>t</var>) 곡선을 공유하므로 동시에 출발해 동시에 도착합니다.</p>
+  <p>더 큰 선택은 <strong>무엇을 보간하느냐</strong>입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>조인트 공간 궤적</th><th>작업(직교) 공간 궤적</th></tr></thead>
+    <tbody>
+      <tr><td>보간하는 것</td><td>조인트 값 <var><b>q</b></var></td><td>끝점의 위치와 방향</td></tr>
+      <tr><td>끝점이 그리는 길</td><td>예측하기 어려운 곡선</td><td>직선, 원호 등 원하는 모양</td></tr>
+      <tr><td>계산</td><td>시작과 끝에서만 역기구학</td><td>궤적 위의 매 점마다 역기구학(6·7장)</td></tr>
+      <tr><td>특이점</td><td>문제없음</td><td>지나가면 조인트 속도 폭주(7장)</td></tr>
+      <tr><td>쓰는 곳</td><td>빈 공간을 가로지르는 이동</td><td>용접, 도포, 삽입, 장애물 사이 통과</td></tr>
+      <tr><td>산업용 로봇 명령어</td><td>PTP, MoveJ</td><td>LIN, MoveL</td></tr>
+    </tbody>
+  </table></div>
+  <p>방향(회전)을 보간할 때는 3장에서 말한 대로 오일러 각을 따로따로 보간하지 않고 쿼터니언 slerp를 씁니다. 그리고 여러 점을 차례로 지나갈 때 점마다 멈추면 느리고 덜컹거리므로, 경유점에서의 속도를 0이 아닌 값으로 이어 주는 스플라인이나 모서리를 둥글게 깎는 블렌딩을 씁니다. 각 구간이 3차 다항식이고 경유점에서 속도와 가속도가 이어지도록 계수를 정한 것이 3차 스플라인입니다. "조건의 수만큼 계수"라는 원리는 같습니다.</p>
+
+  <h3>궤적은 제어기에 위치뿐 아니라 속도와 가속도도 준다</h3>
+  <p>궤적을 식으로 가지고 있으면 미분값을 공짜로 얻습니다. 이것이 10장의 피드포워드와 만납니다. 목표 가속도 <var class="ddt">q</var><sub>d</sub>가 있으면 그 가속도를 내는 데 필요한 토크 <var>I</var><var class="ddt">q</var><sub>d</sub>를 미리 더해 줄 수 있고, 피드백은 모델 오차만 처리하면 됩니다. 피드백만 쓰는 제어기는 오차가 생겨야 움직이므로 항상 목표보다 조금 뒤처지지만, 피드포워드가 있으면 오차 없이도 움직입니다.</p>
+  <div class="eq"><var>τ</var> = <span class="term">피드포워드</span> <var>I</var> <var class="ddt">q</var><sub>d</sub> + <var>g</var>(<var>q</var>) &nbsp;+&nbsp; <span class="term">피드백</span> <var>K</var><sub>p</sub>(<var>q</var><sub>d</sub> − <var>q</var>) + <var>K</var><sub>d</sub>(<var class="dt">q</var><sub>d</sub> − <var class="dt">q</var>)</div>
+  <div class="call sys"><span class="lab">ROS 2에서는</span>
+    <p><code>ros2_control</code>의 <code>JointTrajectoryController</code>가 받는 <code>trajectory_msgs/JointTrajectory</code> 메시지는 시각(<code>time_from_start</code>)마다 위치, 속도, 가속도를 담은 점들의 목록입니다. 컨트롤러는 점 사이를 다항식으로 보간해 자신의 제어 주기마다 목표를 만들어 냅니다(위치만 있으면 선형, 속도까지 있으면 3차, 가속도까지 있으면 5차). MoveIt은 충돌 없는 경로를 먼저 찾은 뒤 "시간 매개변수화" 단계에서 속도·가속도 한계를 지키도록 시각을 붙여 궤적으로 만듭니다. 경로 찾기와 시간 입히기가 분리되어 있다는 점이 이 장 첫 절의 구분과 같습니다.</p>
+  </div>
+  <p>이동 로봇에서도 같은 생각을 씁니다. 13장의 경로 계획이 경로를 주면, 그 위를 달릴 속도는 직선 구간에서는 사다리꼴로, 곡선에서는 옆 방향 가속도가 한계를 넘지 않도록 줄입니다. 반지름 <var>R</var>인 곡선을 속도 <var>v</var>로 돌 때 옆 방향 가속도는 <var>v</var>²/<var>R</var>이므로 <var>v</var> ≤ √(<var>a</var><sub>lat</sub> <var>R</var>)입니다. 그리고 속도 <var>v</var>에서 감속도 <var>a</var>로 멈추는 데 필요한 거리 <var>v</var>²/(2<var>a</var>)(사다리꼴의 <var>d</var><sub>a</sub>와 같은 식)가 장애물 앞에서 언제 감속을 시작해야 하는지를 정합니다.</p>
+
+  <py file="trajectory.py" check>
+import numpy as np
+
+def cubic(D, T, t):
+    s = np.clip(t / T, 0, 1)
+    return D * (3 * s**2 - 2 * s**3), D / T * (6 * s - 6 * s**2), D / T**2 * (6 - 12 * s)
+
+def quintic(D, T, t):
+    s = np.clip(t / T, 0, 1)
+    return (D * (10 * s**3 - 15 * s**4 + 6 * s**5),
+            D / T * (30 * s**2 - 60 * s**3 + 30 * s**4),
+            D / T**2 * (60 * s - 180 * s**2 + 120 * s**3))
+
+def trapezoid_times(D, v_max, a_max):
+    """Returns (t_accel, t_cruise, v_peak). Falls back to a triangle when D is short."""
+    if D < v_max**2 / a_max:
+        v_peak = np.sqrt(D * a_max)
+        return v_peak / a_max, 0.0, v_peak
+    return v_max / a_max, (D - v_max**2 / a_max) / v_max, v_max
+
+def trapezoid(D, v_max, a_max, t):
+    ta, tc, vp = trapezoid_times(D, v_max, a_max)
+    if t < ta:                       # accelerate
+        return 0.5 * a_max * t**2, a_max * t, a_max
+    if t < ta + tc:                  # cruise
+        return 0.5 * a_max * ta**2 + vp * (t - ta), vp, 0.0
+    td = min(t, 2 * ta + tc) - ta - tc   # decelerate
+    return 0.5 * a_max * ta**2 + vp * tc + vp * td - 0.5 * a_max * td**2, vp - a_max * td, -a_max
+
+D, v_max, a_max = 1.0, 1.0, 2.0
+
+# Shortest duration of each profile under the same limits
+ta, tc, vp = trapezoid_times(D, v_max, a_max)
+T_trap = 2 * ta + tc
+T_cubic = max(1.5 * D / v_max, np.sqrt(6 * D / a_max))
+T_quint = max(1.875 * D / v_max, np.sqrt(10 / np.sqrt(3) * D / a_max))
+print("shortest T: trapezoid %.3f s, cubic %.3f s, quintic %.3f s" % (T_trap, T_cubic, T_quint))
+
+# Check the peak values numerically instead of trusting the formulas
+t = np.linspace(0, 1, 100001)
+for name, f, T in (("cubic", cubic, T_cubic), ("quintic", quintic, T_quint)):
+    q, v, a = f(D, T, t * T)
+    print("%-7s: end %.4f, peak v %.4f, peak |a| %.4f, a(0) %.3f" % (name, q[-1], v.max(), np.abs(a).max(), a[0]))
+q_end = trapezoid(D, v_max, a_max, T_trap)[0]
+print("trapezoid: end %.4f, t_accel %.2f, t_cruise %.2f" % (q_end, ta, tc))
+
+# Short move: the profile becomes a triangle and never reaches v_max
+ta, tc, vp = trapezoid_times(0.2, v_max, a_max)
+print("D = 0.2 : triangle, v_peak %.3f rad/s, T %.3f s" % (vp, 2 * ta + tc))
+
+# Synchronising two joints: both use the slower joint's duration
+moves = {"joint A": 1.0, "joint B": 0.6}
+T_sync = max(max(1.5 * d / v_max, np.sqrt(6 * d / a_max)) for d in moves.values())
+for name, d in moves.items():
+    print("%s: D = %.1f, synced T = %.3f s, peak v = %.3f rad/s" % (name, d, T_sync, 1.5 * d / T_sync))
+  </py>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>한계를 확인하지 않고 시간을 정한다.</strong> "2초 안에 가라"가 먼저가 아니라 "한계 안에서 가장 빠른 시간"을 계산하는 것이 먼저입니다. 한계를 넘는 궤적은 따라가지 못하고, 추종 오차가 쌓이면 제어기가 정지시킵니다.</li>
+      <li><strong>궤적이 끝났는데 로봇이 아직 움직이고 있다.</strong> 궤적의 끝과 실제 도착은 다릅니다. 실제 위치가 허용 오차 안에 들어와 일정 시간 머물렀는지를 따로 확인해야 합니다.</li>
+      <li><strong>움직이는 중에 새 목표를 0 속도에서 시작한다.</strong> 목표가 바뀌면 새 궤적은 <strong>현재의 위치와 속도</strong>에서 출발해야 합니다. 그렇지 않으면 목표 속도가 순간적으로 0으로 떨어져 덜컹합니다.</li>
+      <li><strong>직선 궤적이 작업 공간을 벗어나거나 특이점을 지난다.</strong> 시작과 끝이 닿는 곳이라고 그 사이 직선이 전부 닿는 것은 아닙니다(안쪽 구멍, 7장).</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 11-1</b><span><var>v</var><sub>max</sub> = 1 rad/s, <var>a</var><sub>max</sub> = 2 rad/s²인 조인트를 0.2 rad만 움직입니다. 사다리꼴인가 삼각형인가? 정점 속도와 걸리는 시간은?</span></summary>
+      <div class="sol"><p><var>v</var><sub>max</sub>²/<var>a</var><sub>max</sub> = 0.5 &gt; 0.2이므로 <span class="ans">삼각형</span>. <var>v</var><sub>peak</sub> = √(0.2 × 2) = <span class="ans">0.632 rad/s</span>, <var>T</var> = 2√(0.2/2) = <span class="ans">0.632 s</span>. 최대 속도 1 rad/s에는 닿지 못합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 11-2</b><span>가속도 한계가 2 rad/s²이고 속도 한계는 충분히 큰 조인트를 5차 다항식으로 1 rad 움직일 때 가장 짧은 시간은? 그때 최대 속도는?</span></summary>
+      <div class="sol"><p>5.77 × 1/<var>T</var>² ≤ 2 → <var>T</var> ≥ √(5.77/2) = <span class="ans">1.70 s</span>. 최대 속도 = 1.875 × 1/1.70 = <span class="ans">1.10 rad/s</span>. (그래서 본문 예제처럼 <var>v</var><sub>max</sub> = 1이면 속도 한계가 먼저 걸려 1.875 s가 됩니다.)</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 11-3</b><span>조인트 A는 1.0 rad, 조인트 B는 0.6 rad 움직여야 합니다. 둘 다 <var>v</var><sub>max</sub> = 1, <var>a</var><sub>max</sub> = 2이고 3차 다항식을 씁니다. 동기화된 시간과 각 조인트의 최대 속도는?</span></summary>
+      <div class="sol"><p>A의 최소 시간: max(1.5, √3) = 1.73 s. B의 최소 시간: max(0.9, √(3.6/2) = 1.34) = 1.34 s. 느린 쪽 <span class="ans"><var>T</var> = 1.73 s</span>.</p><p>최대 속도: A는 1.5 × 1.0/1.73 = <span class="ans">0.87 rad/s</span>, B는 1.5 × 0.6/1.73 = <span class="ans">0.52 rad/s</span>. B는 혼자라면 더 빨리 갈 수 있지만 A에 맞춰 천천히 갑니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 11-4</b><span>이동 로봇이 1.2 m/s로 달리고 있고 낼 수 있는 감속도는 0.8 m/s²입니다. 정지 거리는? 장애물 인식부터 제동 시작까지 0.1초의 지연이 있다면? 반지름 0.5 m인 모퉁이를 옆 방향 가속도 1.0 m/s² 이하로 돌려면 속도를 얼마로 줄여야 하나요?</span></summary>
+      <div class="sol"><p>정지 거리 = <var>v</var>²/(2<var>a</var>) = 1.44/1.6 = <span class="ans">0.9 m</span>. 지연 동안 1.2 × 0.1 = 0.12 m를 더 가므로 <span class="ans">1.02 m</span>. 속도가 두 배면 정지 거리는 네 배입니다.</p><p>모퉁이: <var>v</var> ≤ √(1.0 × 0.5) = <span class="ans">0.71 m/s</span>.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>경로 = 기하, 궤적 = 경로 + 시간. 계단 목표 대신 한계 안의 매끄러운 궤적을 준다.</li>
+      <li>3차: 3<var>s</var>² − 2<var>s</var>³, 최대 속도 1.5<var>D</var>/<var>T</var>, 최대 가속도 6<var>D</var>/<var>T</var>². 5차: 가속도까지 0에서 시작, 1.875<var>D</var>/<var>T</var>, 5.77<var>D</var>/<var>T</var>².</li>
+      <li>사다리꼴: <var>T</var> = <var>D</var>/<var>v</var><sub>max</sub> + <var>v</var><sub>max</sub>/<var>a</var><sub>max</sub>. 짧으면 삼각형. 가장 빠르지만 가속도가 뛴다.</li>
+      <li>여러 조인트는 가장 느린 조인트에 맞춰 동기화. 궤적의 미분값은 피드포워드로 쓴다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>3차 다항식이 정지–정지 이동에 딱 맞는 차수인 이유는?</li>
+      <li>사다리꼴이 삼각형으로 바뀌는 조건을 그림으로 설명할 수 있는가?</li>
+      <li>조인트 공간에서 보간하면 끝점이 직선으로 가지 않는 이유는?</li>
+    </ul>
+  </div>
+  <p>Part III까지 오면서 로봇을 "원하는 대로 움직이는" 도구를 갖췄습니다. 그런데 지금까지는 로봇이 자기 상태를 정확히 안다고 가정했습니다. 엔코더는 정확하고 위치는 주어져 있었습니다. Part IV에서는 이 가정을 버립니다. 센서는 틀리고, 로봇은 자기가 어디 있는지 추정해야 하며, 그 불확실한 추정 위에서 길을 찾아야 합니다.</p>
+
+  <div class="quiz" data-quiz="ch11"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch11" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

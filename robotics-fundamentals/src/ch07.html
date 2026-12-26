@@ -1,0 +1,189 @@
+<!-- ============ CH7 ============ -->
+<section class="chapter col" id="ch7">
+  <div class="eyebrow">Part II · 움직임의 기하: 기구학 — 7장</div>
+  <h2>자코비안: 속도·특이점·힘</h2>
+  <p class="goal">이 장을 마치면: 2링크 팔의 자코비안을 순기구학 식에서 미분으로 유도하고 각 열의 기하학적 뜻을 말할 수 있으며, 특이점이 어디이고 그 근처에서 왜 조인트 속도가 폭주하는지 행렬식으로 설명할 수 있고, 자코비안으로 수치 역기구학을 돌리고 손끝 힘에 필요한 조인트 토크를 계산할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>5·6장, 미분과 연쇄 법칙(<a href="../math-for-engineers/#ch5">수학 교본 5장</a>), 역행렬과 행렬식(<a href="../math-for-engineers/#ch9">9장</a>).</p>
+
+  <h3>자코비안은 조인트 속도를 끝점 속도로 바꾸는 행렬이다</h3>
+  <p>순기구학은 조인트 <strong>각도</strong>를 끝점 <strong>위치</strong>로 바꿨습니다. 이제 묻습니다. 조인트가 각속도 <var class="dt">θ</var><sub>1</sub>, <var class="dt">θ</var><sub>2</sub>로 돌고 있으면 끝점은 어떤 속도로 움직이는가? (글자 위의 점은 시간 미분, 즉 속도를 뜻합니다.) 답은 순기구학 식을 시간으로 미분하면 나옵니다.</p>
+  <p><var>x</var> = <var>l</var><sub>1</sub> cos <var>θ</var><sub>1</sub> + <var>l</var><sub>2</sub> cos(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>)를 미분합니다. cos의 미분은 −sin이고, 안쪽이 시간의 함수이므로 연쇄 법칙에 따라 안쪽의 미분을 곱합니다.</p>
+  <div class="eq" style="font-size:17px"><var class="dt">x</var> = −<var>l</var><sub>1</sub> sin <var>θ</var><sub>1</sub> · <var class="dt">θ</var><sub>1</sub> − <var>l</var><sub>2</sub> sin(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>) · (<var class="dt">θ</var><sub>1</sub> + <var class="dt">θ</var><sub>2</sub>)<br><var class="dt">y</var> = &nbsp;&nbsp;<var>l</var><sub>1</sub> cos <var>θ</var><sub>1</sub> · <var class="dt">θ</var><sub>1</sub> + <var>l</var><sub>2</sub> cos(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>) · (<var class="dt">θ</var><sub>1</sub> + <var class="dt">θ</var><sub>2</sub>)</div>
+  <p><var class="dt">θ</var><sub>1</sub>이 붙은 것과 <var class="dt">θ</var><sub>2</sub>가 붙은 것을 따로 모으면 "행렬 × 벡터" 모양이 됩니다. 5장의 줄임 표기(s<sub>12</sub> = sin(<var>θ</var><sub>1</sub> + <var>θ</var><sub>2</sub>) 등)로:</p>
+  <div class="eq"><span class="mx c1"><var class="dt">x</var><var class="dt">y</var></span> = <span class="mx c2"><span>−<var>l</var><sub>1</sub>s<sub>1</sub> − <var>l</var><sub>2</sub>s<sub>12</sub></span><span>−<var>l</var><sub>2</sub>s<sub>12</sub></span><span><var>l</var><sub>1</sub>c<sub>1</sub> + <var>l</var><sub>2</sub>c<sub>12</sub></span><span><var>l</var><sub>2</sub>c<sub>12</sub></span></span> <span class="mx c1"><span><var class="dt">θ</var><sub>1</sub></span><span><var class="dt">θ</var><sub>2</sub></span></span> &nbsp;⇔&nbsp; <var class="dt"><b>x</b></var> = <var>J</var>(<var><b>θ</b></var>) <var class="dt"><b>θ</b></var></div>
+  <p>이 행렬 <var>J</var>가 <strong>자코비안</strong>(Jacobian)입니다. 두 가지를 눈여겨보세요. 첫째, <var>J</var>는 조인트 각도에 따라 달라집니다. 같은 조인트 속도라도 팔의 자세에 따라 끝점 속도가 다릅니다. 둘째, 자세가 정해지면 조인트 속도와 끝점 속도의 관계는 <strong>선형</strong>(행렬 곱)입니다. 위치의 관계는 sin·cos이 얽힌 비선형이었지만 속도의 관계는 단순합니다. 이것이 자코비안이 그토록 쓸모 있는 이유입니다.</p>
+  <p>각 열에는 분명한 기하학적 뜻이 있습니다. <strong><var>i</var>번째 열은 "조인트 <var>i</var>만 1 rad/s로 돌리고 나머지는 멈췄을 때의 끝점 속도"</strong>입니다. 조인트 <var>i</var>만 돌면 그 뒤의 팔 전체가 한 덩어리로 조인트 <var>i</var> 둘레를 돕니다. 4장에서 본 <var><b>v</b></var> = <var><b>ω</b></var> × <var><b>r</b></var> 그대로, 그 속도는 조인트에서 끝점까지의 선에 <strong>수직</strong>이고 크기는 <strong>조인트에서 끝점까지의 거리</strong>입니다.</p>
+  <div class="say"><b>읽는 법</b> 둘째 열 (−<var>l</var><sub>2</sub>s<sub>12</sub>, <var>l</var><sub>2</sub>c<sub>12</sub>)은 둘째 링크 방향 (c<sub>12</sub>, s<sub>12</sub>)를 90° 돌리고 <var>l</var><sub>2</sub>를 곱한 것. 첫째 열 (−<var>y</var>, <var>x</var>)는 베이스에서 끝점까지의 화살표 (<var>x</var>, <var>y</var>)를 90° 돌린 것.</div>
+
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 자코비안을 숫자로</span>
+    <p><var>l</var><sub>1</sub> = <var>l</var><sub>2</sub> = 1 m, <var>θ</var> = (0°, 90°)인 ㄴ자 자세입니다. 끝점은 (1, 1), 팔꿈치는 (1, 0).</p>
+    <ol>
+      <li>s<sub>1</sub> = 0, c<sub>1</sub> = 1, s<sub>12</sub> = sin 90° = 1, c<sub>12</sub> = 0.</li>
+      <li><var>J</var> = [[−0 − 1, −1], [1 + 0, 0]] = [[−1, −1], [1, 0]].</li>
+      <li><strong>열의 뜻으로 검산.</strong> 첫째 열 (−1, 1): 베이스에서 끝점까지 화살표 (1, 1)을 90° 돌린 것. 맞습니다. 둘째 열 (−1, 0): 팔꿈치 (1, 0)에서 끝점 (1, 1)까지 화살표 (0, 1)을 90° 돌린 것. 맞습니다.</li>
+      <li><strong>속도.</strong> 어깨만 1 rad/s로 돌리면 <var>J</var>(1, 0) = (−1, 1) m/s. 속력 √2 ≈ 1.41 m/s = 1 rad/s × 거리 √2 m. 맞습니다.</li>
+    </ol>
+  </div>
+
+  <h3>유도한 자코비안은 반드시 수치 미분으로 확인한다</h3>
+  <p>자코비안을 손으로 유도하면 부호나 첨자를 틀리기 쉽습니다. 검증은 간단합니다. 자코비안의 <var>i</var>번째 열은 "조인트 <var>i</var>를 아주 조금 움직였을 때 끝점이 움직인 양 ÷ 움직인 각도"입니다. 순기구학 함수만 있으면 계산할 수 있습니다.</p>
+  <div class="eq"><var>J</var>의 <var>i</var>번째 열 ≈ <span class="fr"><span>FK(<var><b>θ</b></var> + <var>h</var> <var><b>e</b></var><sub><var>i</var></sub>) − FK(<var><b>θ</b></var> − <var>h</var> <var><b>e</b></var><sub><var>i</var></sub>)</span><span>2<var>h</var></span></span> <small><var><b>e</b></var><sub><var>i</var></sub>: <var>i</var>번째만 1인 벡터 · <var>h</var>: 10<sup>−6</sup> 정도의 작은 각</small></div>
+  <p>이 "중앙 차분"으로 얻은 행렬과 손으로 유도한 식이 소수점 여러 자리까지 맞으면 식이 옳은 것입니다. 로봇 코드에서 미분을 손으로 쓴 곳(자코비안, 뒤에 나올 EKF의 선형화 등)에는 항상 이 테스트를 붙여 두세요. 실제 로봇의 6×<var>n</var> 자코비안도 원리는 같고, 라이브러리(KDL, Pinocchio, MoveIt)가 열의 기하학적 뜻을 이용해 계산해 줍니다.</p>
+
+  <h3>특이점: 행렬식이 0이 되는 자세에서는 못 가는 방향이 생긴다</h3>
+  <p>끝점을 원하는 속도 <var class="dt"><b>x</b></var>로 움직이려면 조인트를 어떻게 돌려야 할까요. 자코비안을 뒤집으면 됩니다: <var class="dt"><b>θ</b></var> = <var>J</var><sup>−1</sup><var class="dt"><b>x</b></var>. 그런데 역행렬은 행렬식이 0이면 존재하지 않습니다(수학 교본 9장의 "납작하게"). 2링크 팔의 행렬식을 계산하면 놀랄 만큼 간단합니다.</p>
+  <div class="eq">det <var>J</var> = <var>l</var><sub>1</sub> <var>l</var><sub>2</sub> sin <var>θ</var><sub>2</sub></div>
+  <p><var>θ</var><sub>2</sub> = 0°(팔을 쭉 폄) 또는 180°(완전히 접음)에서 0이 됩니다. 이런 자세를 <strong>특이점</strong>(singularity)이라고 합니다. 기하학적으로는 자코비안의 두 열이 같은 방향(또는 정반대)이 된 상태입니다. 팔을 쭉 펴면 어깨를 돌려도 팔꿈치를 돌려도 끝점은 팔에 수직인 방향으로만 움직입니다. 팔이 뻗은 방향(반지름 방향)으로는 어떤 조인트 속도 조합으로도 움직일 수 없습니다. 2차원 공간에서 한 방향을 잃은 것입니다.</p>
+  <p>더 실질적인 문제는 특이점 <strong>근처</strong>입니다. 행렬식이 0에 가까우면 역행렬의 원소가 1/det에 비례해 커집니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 2 · 특이점에 다가가면 조인트가 폭주한다</span>
+    <p><var>l</var><sub>1</sub> = <var>l</var><sub>2</sub> = 1 m, <var>θ</var><sub>1</sub> = 0°. 끝점을 +<var>x</var> 방향(거의 바깥쪽)으로 0.1 m/s로 밀고 싶습니다. 필요한 조인트 속도를 <var>θ</var><sub>2</sub> = 30°일 때와 5°일 때 비교합니다.</p>
+    <ol>
+      <li><strong><var>θ</var><sub>2</sub> = 30°.</strong> <var>J</var> = [[−0.5, −0.5], [1.866, 0.866]], det = sin 30° = 0.5. <var>J</var><sup>−1</sup>(0.1, 0)을 풀면 <var class="dt"><b>θ</b></var> = (0.173, −0.373) rad/s. 느긋합니다.</li>
+      <li><strong><var>θ</var><sub>2</sub> = 5°.</strong> det = sin 5° = 0.087. 같은 계산으로 <var class="dt"><b>θ</b></var> = (1.14, −2.29) rad/s. 끝점은 여전히 0.1 m/s인데 팔꿈치는 초당 131°로 돌아야 합니다.</li>
+      <li><strong><var>θ</var><sub>2</sub> → 0°.</strong> 1/sin <var>θ</var><sub>2</sub>에 비례해 한없이 커집니다. 모터는 그 속도를 낼 수 없으므로 끝점이 경로를 벗어나거나 제어기가 속도 한계에 걸려 멈춥니다.</li>
+    </ol>
+  </div>
+  <p>자세마다 "어느 방향으로 얼마나 잘 움직일 수 있는가"를 한눈에 보여 주는 그림이 <strong>조작성 타원</strong>(manipulability ellipse)입니다. 조인트 속도 벡터의 크기를 1로 제한했을 때(조인트 속도 공간의 단위원) 끝점 속도가 그리는 도형이 타원이 되고, 긴 축 방향으로는 빠르게, 짧은 축 방향으로는 느리게만 움직일 수 있습니다. 타원의 넓이는 |det <var>J</var>|에 비례하며, 특이점에서는 타원이 선분으로 납작해집니다.</p>
+
+  <div class="bench" id="jacBench">
+    <header><b>실습 벤치 7-A · 자코비안과 조작성 타원</b><span>JACOBIAN</span></header>
+    <div class="body">
+      <div class="ctls">
+        <div class="ctl"><label for="jaT1">θ₁ (°)</label><output id="oJaT1"></output><input type="range" id="jaT1" min="-90" max="180" step="1" value="20"></div>
+        <div class="ctl"><label for="jaT2">θ₂ (°)</label><output id="oJaT2"></output><input type="range" id="jaT2" min="-170" max="170" step="1" value="70"></div>
+      </div>
+      <svg class="plot" id="jaSvg" viewBox="0 0 600 400" role="img" aria-label="2링크 팔, 자코비안의 두 열, 끝점의 조작성 타원"></svg>
+      <div class="legend"><span><i style="background:var(--bad)"></i>J의 1열: 어깨만 돌릴 때 끝점 속도</span><span><i style="background:var(--ok)"></i>J의 2열: 팔꿈치만 돌릴 때</span><span><i style="background:var(--accent)"></i>조작성 타원</span></div>
+      <div class="matbox" id="jaMat"></div>
+      <div class="readout"><div><small>det J = l₁l₂ sin θ₂</small><b id="jaDet">—</b></div><div><small>타원 긴 축 / 짧은 축</small><b id="jaAx">—</b></div><div><small>반지름 방향 0.1 m/s에 필요한 최대 조인트 속도</small><b id="jaQd">—</b></div></div>
+      <div class="status g" id="jaNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p><var>θ</var><sub>2</sub>를 0° 쪽으로 천천히 줄여 보세요. 빨간 화살표와 초록 화살표가 점점 나란해지고, 타원이 팔에 수직인 방향으로만 길쭉해지다가 선분이 됩니다. 마지막 판독값(바깥쪽으로 0.1 m/s를 내는 데 필요한 조인트 속도)이 어떻게 치솟는지 보세요. <var>θ</var><sub>2</sub> = ±90° 근처에서 타원이 가장 둥글고, 이때가 팔이 가장 "다루기 좋은" 자세입니다. 사람이 글씨를 쓸 때 팔꿈치를 직각쯤으로 두는 것과 같습니다.</p>
+
+  <h3>자코비안으로 역기구학을 조금씩 푼다</h3>
+  <p>6장의 닫힌 식은 팔 구조가 특별할 때만 있었습니다. 자코비안은 어떤 팔에든 쓸 수 있는 방법을 줍니다. 속도 관계 <var class="dt"><b>x</b></var> = <var>J</var><var class="dt"><b>θ</b></var>는 작은 변화량에도 성립합니다: Δ<var><b>x</b></var> ≈ <var>J</var> Δ<var><b>θ</b></var>. 그러니 목표까지 남은 오차를 조금 줄이는 조인트 변화를 구해 더하기를 반복하면 됩니다.</p>
+  <ol class="steps">
+    <li>오차를 잰다: <var><b>e</b></var> = <var><b>x</b></var><sub>목표</sub> − FK(<var><b>θ</b></var>).</li>
+    <li>오차를 줄일 조인트 변화를 구한다: Δ<var><b>θ</b></var> = <var>J</var><sup>−1</sup><var><b>e</b></var>.</li>
+    <li>더한다: <var><b>θ</b></var> ← <var><b>θ</b></var> + Δ<var><b>θ</b></var>. 오차가 충분히 작아질 때까지 1번으로.</li>
+  </ol>
+  <p>곡선을 그 자리의 접선(미분)으로 근사해 한 걸음씩 다가가는 뉴턴 방법과 같은 구조입니다. 문제는 2번입니다. 특이점 근처에서는 <var>J</var><sup>−1</sup>이 폭주하고, 조인트가 끝점 자유도보다 많으면(7축 팔) <var>J</var>가 정사각이 아니라 역행렬 자체가 없습니다. 그래서 실제로는 <strong>감쇠 최소제곱</strong>(damped least squares, DLS)을 씁니다.</p>
+  <div class="eq">Δ<var><b>θ</b></var> = <var>J</var><sup>T</sup> (<var>J</var> <var>J</var><sup>T</sup> + <var>λ</var>² <var>I</var>)<sup>−1</sup> <var><b>e</b></var> <small><var>λ</var>: 감쇠 계수(0.01~0.1 정도). 0이면 보통의 (의사)역행렬, 클수록 느리지만 안전</small></div>
+  <div class="say"><b>읽는 법</b> "오차를 줄이되 조인트를 너무 많이 움직이지는 마라." <var>λ</var>²이 괄호 안의 행렬이 0에 가까워지는 것을 막아 주어, 특이점 근처에서도 Δ<var><b>θ</b></var>가 폭주하지 않는다.</div>
+  <p>수치 역기구학은 해를 하나만 찾고, 어느 해에 도착할지는 출발 자세에 달려 있습니다. 현재 조인트 값에서 출발하면 자연히 "현재와 가까운 해"가 나오므로 연속 동작에는 오히려 잘 맞습니다.</p>
+
+  <h3>같은 자코비안이 힘과 토크도 이어 준다</h3>
+  <p>손끝으로 힘 <var><b>F</b></var>를 내려면 각 조인트는 얼마의 토크를 내야 할까요. 에너지 보존으로 한 줄에 유도됩니다. 마찰이 없다면 모터가 한 일률(토크 × 각속도)은 손끝이 한 일률(힘 × 속도)과 같아야 합니다.</p>
+  <div class="eq"><var><b>τ</b></var><sup>T</sup> <var class="dt"><b>θ</b></var> = <var><b>F</b></var><sup>T</sup> <var class="dt"><b>x</b></var> = <var><b>F</b></var><sup>T</sup> <var>J</var> <var class="dt"><b>θ</b></var> &nbsp;&nbsp;⇒&nbsp;&nbsp; <var><b>τ</b></var> = <var>J</var><sup>T</sup> <var><b>F</b></var></div>
+  <p>속도는 <var>J</var>로 조인트 → 손끝, 힘은 <var>J</var><sup>T</sup>(전치)로 손끝 → 조인트. 방향이 반대라는 점이 핵심입니다. 이 관계에서 특이점의 다른 얼굴이 보입니다. 속도를 낼 수 없는 방향으로는 조인트 토크 없이도 힘을 버틸 수 있습니다. 무거운 가방을 팔을 쭉 펴고 드는 것이 팔꿈치를 굽히고 드는 것보다 근육 힘이 덜 드는 이유입니다. 지렛대, 기어와 같은 원리입니다. 속도를 잃은 만큼 힘을 얻습니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 3 · 짐을 들고 버티는 토크</span>
+    <p>예제 1의 ㄴ자 자세(끝점 (1, 1), 팔꿈치 (1, 0))에서 끝에 무게 10 N인 짐을 들고 있습니다. 팔은 위쪽으로 <var><b>F</b></var> = (0, 10) N을 내야 합니다.</p>
+    <ol>
+      <li><var>J</var><sup>T</sup> = [[−1, 1], [−1, 0]] (예제 1의 <var>J</var>에서 행과 열을 바꿈).</li>
+      <li><var><b>τ</b></var> = <var>J</var><sup>T</sup>(0, 10) = (−1 × 0 + 1 × 10, −1 × 0 + 0 × 10) = <strong>(10, 0) N·m</strong>.</li>
+      <li><strong>상식으로 검산.</strong> 어깨에서 짐까지 수평 거리는 1 m: 10 N × 1 m = 10 N·m. 팔꿈치에서 짐은 바로 위에 있어 수평 거리 0: 토크 0. 맞습니다.</li>
+    </ol>
+  </div>
+  <p><var><b>τ</b></var> = <var>J</var><sup>T</sup><var><b>F</b></var>는 다음 Part에서 계속 쓰입니다. 팔 자신의 무게를 버티는 토크(9장의 중력 보상)를 구할 때, 그리고 조인트 토크 센서나 모터 전류로부터 손끝에 걸린 힘을 추정할 때 같은 식을 씁니다.</p>
+
+  <py file="jacobian.py" check>
+import numpy as np
+
+L1, L2 = 1.0, 1.0
+
+def fk(q):
+    return np.array([L1 * np.cos(q[0]) + L2 * np.cos(q[0] + q[1]),
+                     L1 * np.sin(q[0]) + L2 * np.sin(q[0] + q[1])])
+
+def jacobian(q):
+    s1, c1 = np.sin(q[0]), np.cos(q[0])
+    s12, c12 = np.sin(q[0] + q[1]), np.cos(q[0] + q[1])
+    return np.array([[-L1 * s1 - L2 * s12, -L2 * s12],
+                     [ L1 * c1 + L2 * c12,  L2 * c12]])
+
+def jacobian_numeric(q, h=1e-6):
+    """Central differences on FK: the reference to test a hand-derived Jacobian against."""
+    J = np.zeros((2, 2))
+    for i in range(2):
+        dq = np.zeros(2); dq[i] = h
+        J[:, i] = (fk(q + dq) - fk(q - dq)) / (2 * h)
+    return J
+
+d = np.radians
+q = d(np.array([0.0, 90.0]))
+J = jacobian(q)
+print("J =\n", np.round(J, 4) + 0.0)
+print("analytic == numeric:", np.allclose(J, jacobian_numeric(q), atol=1e-8))
+print("det J = %.4f (l1*l2*sin(theta2) = %.4f)" % (np.linalg.det(J), L1 * L2 * np.sin(q[1])))
+
+# Joint speeds needed for a 0.1 m/s outward tip velocity, approaching the singularity
+for t2 in (90, 30, 5, 1):
+    qd = np.linalg.solve(jacobian(d(np.array([0.0, t2]))), [0.1, 0.0])
+    print("theta2 = %2d deg -> joint speeds %s rad/s" % (t2, np.round(qd, 3)))
+
+# Statics: joint torques that hold a 10 N payload at the tip
+print("tau = J^T F =", np.round(J.T @ np.array([0.0, 10.0]), 6) + 0.0, "N*m")
+
+def ik_dls(target, q0, lam=0.05, tol=1e-6, max_iter=200):
+    """Numerical IK with damped least squares; returns the solution and iteration count."""
+    q = np.array(q0, float)
+    for it in range(max_iter):
+        e = target - fk(q)
+        if np.linalg.norm(e) < tol:
+            return q, it
+        J = jacobian(q)
+        q = q + J.T @ np.linalg.solve(J @ J.T + lam ** 2 * np.eye(2), e)
+    return q, max_iter
+
+q_sol, iters = ik_dls(np.array([1.0, 1.0]), q0=d([20.0, 40.0]))
+print("DLS IK from (20, 40) deg:", np.round(np.degrees(q_sol), 3), "in", iters, "iterations")
+q_sol, iters = ik_dls(np.array([1.0, 1.0]), q0=d([100.0, -40.0]))
+print("DLS IK from (100,-40) deg:", np.round(np.degrees(q_sol), 3), "in", iters, "iterations")
+  </py>
+  <p>마지막 두 줄이 수치 역기구학의 성격을 보여 줍니다. 같은 목표 (1, 1)인데 출발 자세에 따라 6장에서 구한 두 해 (0°, 90°)와 (90°, −90°) 중 가까운 쪽으로 각각 수렴합니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>특이점을 "그 한 점"의 문제로 생각한다.</strong> 정확히 특이점에 서는 일은 드뭅니다. 문제는 근처를 지날 때의 큰 조인트 속도입니다. 직선 경로가 작업 공간의 경계나 베이스 축 근처를 지나면 조심해야 합니다.</li>
+      <li><strong><var>J</var><sup>−1</sup>을 그대로 쓴다.</strong> 감쇠가 없는 역행렬은 특이점 근처에서 명령을 폭주시킵니다. DLS를 쓰고, 결과 조인트 속도에 한계를 겁니다.</li>
+      <li><strong>자코비안의 기준 프레임을 확인하지 않는다.</strong> 끝점 속도를 베이스 프레임에서 표현한 자코비안과 공구 프레임에서 표현한 자코비안은 다릅니다. 라이브러리 함수가 어느 쪽을 주는지 문서를 봐야 합니다.</li>
+      <li><strong>힘 변환에 <var>J</var><sup>−1</sup>을 쓴다.</strong> 힘은 <var>J</var><sup>T</sup>입니다. 역행렬이 아니라 전치입니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 7-1</b><span><var>l</var><sub>1</sub> = <var>l</var><sub>2</sub> = 1 m, <var>θ</var> = (90°, −90°)(ㄱ자, 끝점 (1, 1))에서 자코비안을 구하고, 끝점을 +<var>x</var>로 0.1 m/s 움직이는 조인트 속도를 구하세요.</span></summary>
+      <div class="sol"><p>s<sub>1</sub> = 1, c<sub>1</sub> = 0, s<sub>12</sub> = 0, c<sub>12</sub> = 1. <var>J</var> = [[−1 − 0, 0], [0 + 1, 1]] = <span class="ans">[[−1, 0], [1, 1]]</span>. det = −1 = sin(−90°). 맞습니다.</p><p><var>J</var><var class="dt"><b>θ</b></var> = (0.1, 0): 첫 줄 −<var class="dt">θ</var><sub>1</sub> = 0.1 → <var class="dt">θ</var><sub>1</sub> = −0.1. 둘째 줄 <var class="dt">θ</var><sub>1</sub> + <var class="dt">θ</var><sub>2</sub> = 0 → <var class="dt">θ</var><sub>2</sub> = 0.1. 답 <span class="ans">(−0.1, 0.1) rad/s</span>.</p><p>해석: 어깨를 시계 방향으로 돌리면 끝점이 오른쪽·아래로 가고, 팔꿈치를 반시계로 돌려 아래로 가는 성분을 상쇄합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 7-2</b><span>조인트 최대 속도가 2 rad/s인 팔(<var>l</var><sub>1</sub> = <var>l</var><sub>2</sub> = 1 m, <var>θ</var><sub>1</sub> = 0°)이 끝점을 +<var>x</var>로 0.1 m/s로 움직여야 합니다. 본문 예제 2의 결과를 보고, <var>θ</var><sub>2</sub> = 5°에서 이 동작이 가능한지 판정하세요. 가능하게 하려면 끝점 속도를 얼마로 낮춰야 하나요?</span></summary>
+      <div class="sol"><p><var>θ</var><sub>2</sub> = 5°에서 필요한 속도는 (1.14, −2.29) rad/s. 팔꿈치가 2 rad/s를 넘으므로 <span class="ans">불가능</span>.</p><p>관계가 선형이므로 끝점 속도를 줄이면 조인트 속도도 같은 비율로 줄어듭니다. 2 / 2.29 = 0.873배, 즉 <span class="ans">약 0.087 m/s 이하</span>로 낮춰야 합니다. 실제 제어기도 이렇게 경로 위의 속도를 낮춰서 특이점 근처를 지나갑니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 7-3</b><span>예제 1의 ㄴ자 자세에서 손끝으로 벽을 +<var>x</var> 방향으로 5 N으로 밀고 있습니다. 조인트 토크는?</span></summary>
+      <div class="sol"><p><var><b>τ</b></var> = <var>J</var><sup>T</sup>(5, 0) = [[−1, 1], [−1, 0]](5, 0) = <span class="ans">(−5, −5) N·m</span>.</p><p>검산: 힘의 작용선(높이 <var>y</var> = 1의 수평선)에서 어깨까지 거리 1 m, 팔꿈치까지 거리도 1 m. 크기는 둘 다 5 N·m이고, +<var>x</var>로 미는 힘은 두 조인트를 모두 시계 방향(−)으로 돌리는 토크를 필요로 합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 7-4</b><span>2링크 팔의 특이점은 작업 공간 그림에서 어디에 있나요? 책상 위 물건을 집는 작업에서 로봇 베이스를 어디에 두는 것이 좋은지 이 사실로 설명하세요.</span></summary>
+      <div class="sol"><p><var>θ</var><sub>2</sub> = 0°는 바깥 경계(반지름 <var>l</var><sub>1</sub> + <var>l</var><sub>2</sub>), <var>θ</var><sub>2</sub> = 180°는 안쪽 경계(반지름 |<var>l</var><sub>1</sub> − <var>l</var><sub>2</sub>|). <span class="ans">특이점은 작업 공간의 경계</span>입니다.</p><p>따라서 작업 대상이 작업 공간의 가장자리가 아니라 <strong>가운데 띠</strong>(팔꿈치가 직각 근처가 되는 거리)에 오도록 베이스를 배치합니다. 닿기는 하지만 팔을 거의 다 뻗어야 하는 위치는 속도도 정밀도도 나쁩니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li><var class="dt"><b>x</b></var> = <var>J</var>(<var><b>θ</b></var>)<var class="dt"><b>θ</b></var>. <var>i</var>번째 열 = 조인트 <var>i</var>만 돌릴 때의 끝점 속도(조인트–끝점 선에 수직, 크기는 거리).</li>
+      <li>손으로 유도한 자코비안은 중앙 차분으로 검증한다.</li>
+      <li>det <var>J</var> = <var>l</var><sub>1</sub><var>l</var><sub>2</sub> sin <var>θ</var><sub>2</sub> = 0이 특이점. 근처에서 조인트 속도가 1/det로 커진다.</li>
+      <li>수치 역기구학: Δ<var><b>θ</b></var> = <var>J</var><sup>T</sup>(<var>JJ</var><sup>T</sup> + <var>λ</var>²<var>I</var>)<sup>−1</sup><var><b>e</b></var> 반복. 힘: <var><b>τ</b></var> = <var>J</var><sup>T</sup><var><b>F</b></var>.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>자코비안의 둘째 열을 그림만 보고 화살표로 그릴 수 있는가?</li>
+      <li>팔을 쭉 펴면 왜 반지름 방향으로 움직일 수 없는가? 두 열의 방향으로 설명해 보라.</li>
+      <li>속도는 <var>J</var>, 힘은 <var>J</var><sup>T</sup>인 이유를 일률로 설명할 수 있는가?</li>
+    </ul>
+  </div>
+  <p>팔의 기구학은 여기까지입니다. 다음 장에서는 같은 도구(속도 관계, 자세의 합성)를 바퀴 달린 로봇에 적용합니다. 바퀴 속도와 로봇 몸체 속도의 관계, 그리고 그것을 적분해 위치를 추적하는 오도메트리입니다.</p>
+
+  <div class="quiz" data-quiz="ch7"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch7" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>
