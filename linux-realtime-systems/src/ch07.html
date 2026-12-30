@@ -1,0 +1,157 @@
+<!-- ============ CH7 ============ -->
+<section class="chapter col" id="ch7">
+  <div class="eyebrow">Part II · 커널의 시간 — 7장</div>
+  <h2>스케줄러와 스케줄 가능성</h2>
+  <p class="goal">이 장을 마치면: 리눅스의 스케줄링 클래스와 세 가지 우선순위 숫자를 헷갈리지 않고 읽을 수 있고, 응답 시간 분석으로 태스크 집합이 데드라인을 지키는지 손으로 판정할 수 있으며, FIFO와 DEADLINE 중 무엇을 쓸지 고를 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>1장의 응답 시간, 6장의 선점.</p>
+
+  <h3>스케줄러는 하나가 아니라 층층이 쌓인 여섯이다</h3>
+  <p>빈 코어를 누구에게 줄지 물으면, 커널은 위에서부터 차례로 "돌릴 태스크가 있나"를 확인합니다. 위층에 하나라도 있으면 아래층은 돌지 못합니다.</p>
+  <div class="ladder">
+    <div><b>stop</b><span>커널 내부용. 태스크를 다른 코어로 옮길 때 등. 사용자가 쓸 수 없다.</span></div>
+    <div><b>dl</b><span><code>SCHED_DEADLINE</code>. 데드라인이 가장 이른 것부터.</span></div>
+    <div><b>rt</b><span><code>SCHED_FIFO</code>, <code>SCHED_RR</code>. 우선순위 1~99, 큰 것부터.</span></div>
+    <div><b>fair</b><span><code>SCHED_OTHER</code>, <code>SCHED_BATCH</code>. 보통의 모든 프로그램. nice로 몫을 나눈다. 6.6부터 EEVDF 알고리즘.</span></div>
+    <div><b>ext</b><span><code>SCHED_EXT</code>. 6.12부터. BPF로 직접 만든 스케줄러.</span></div>
+    <div><b>idle</b><span>아무도 없을 때. 코어를 재운다.</span></div>
+  </div>
+  <p>1장의 실험이 이제 설명됩니다. <code>SCHED_OTHER</code>일 때 루프는 네 경쟁자와 <strong>같은 층에서</strong> 공평하게 나눠 가졌고, 그래서 차례를 기다렸습니다. <code>SCHED_FIFO</code>로 바꾸자 위층으로 올라가 경쟁자들이 보이지 않게 되었습니다. EEVDF가 지연에 민감한 태스크를 배려하기는 하지만, 그것은 배려이지 보장이 아닙니다.</p>
+
+  <h3>우선순위 숫자는 세 벌이고, 방향이 서로 반대다</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>태스크</th><th>프로그래머가 쓰는 값</th><th>커널 내부 <code>prio</code> (작을수록 높음)</th><th>어디서 보이나</th></tr></thead>
+    <tbody>
+      <tr><td>DEADLINE</td><td>runtime / deadline / period</td><td>−1</td><td>트레이스</td></tr>
+      <tr><td>FIFO 99</td><td>99 (클수록 높음)</td><td>0</td><td>트레이스의 <code>prio=0</code></td></tr>
+      <tr><td>FIFO 90</td><td>90</td><td>9</td><td>6장 추적의 <code>next_prio=9</code></td></tr>
+      <tr><td>FIFO 1</td><td>1</td><td>98</td><td></td></tr>
+      <tr><td>nice −20 ~ 19</td><td>작을수록 높음</td><td>100 ~ 139</td><td><code>prio=120</code>이 nice 0</td></tr>
+    </tbody>
+  </table></div>
+  <p>변환은 <code>prio = 99 − rtprio</code>, <code>prio = 120 + nice</code>입니다. 커널 내부 우선순위의 기본값이 120이라는 것만 외워도 트레이스 읽기가 편해집니다. <code>ps -eLo pid,tid,cls,rtprio,psr,comm --sort=-rtprio</code>로 시스템의 RT 스레드 전체를 보세요. 커널이 이미 만들어 둔 것이 많습니다.</p>
+
+  <h3>FIFO와 RR의 차이는 같은 우선순위끼리만 나타난다</h3>
+  <ul>
+    <li><strong>FIFO</strong>: 스스로 자거나, 더 높은 우선순위가 나타날 때까지 계속 돕니다. 같은 우선순위에게는 양보하지 않습니다.</li>
+    <li><strong>RR</strong>: 같은 우선순위끼리 100ms(기본값)씩 번갈아 돕니다. 다른 우선순위와의 관계는 FIFO와 똑같습니다.</li>
+  </ul>
+  <p>RT 태스크마다 우선순위를 다르게 주는 것이 원칙이므로 RR을 쓸 일은 드뭅니다. 우선순위가 같으면 최악 응답 시간에 서로의 실행 시간을 더해야 합니다.</p>
+
+  <h3>우선순위는 중요도가 아니라 주기로 정한다</h3>
+  <p>"안전 감시가 제일 중요하니 99"는 직관적이지만 틀린 방법입니다. 독립된 주기 태스크에서 데드라인이 주기와 같다면 <strong>주기가 짧은 것에 높은 우선순위</strong>를 주는 것(Rate Monotonic, RM)이 고정 우선순위 중 최적임이 증명되어 있습니다. 데드라인이 주기보다 짧으면 데드라인이 짧은 순서(Deadline Monotonic)가 최적입니다.</p>
+  <p>짧은 주기를 뒤로 미루면 금방 데드라인을 넘기지만, 긴 주기는 조금 기다려도 여유가 있기 때문입니다. 정말 중요한데 주기가 긴 태스크가 있다면, 우선순위를 올리는 대신 <strong>예산이 보장되는지 계산으로 확인</strong>합니다. 계산 방법이 둘 있습니다.</p>
+  <h4>방법 1. 이용률로 빠르게 보기</h4>
+  <div class="eq"><var>U</var> = <span class="so"><b>∑</b></span> <span class="fr"><span><var>C</var><sub>i</sub></span><span><var>T</var><sub>i</sub></span></span> ≤ <var>n</var>(2<sup>1/<var>n</var></sup> − 1) <small><var>C</var> 최악 실행 시간, <var>T</var> 주기, <var>n</var> 태스크 수. 만족하면 RM으로 반드시 가능. <var>n</var>이 커지면 0.693에 가까워진다</small></div>
+  <p>만족하지 못해도 불가능하다는 뜻은 아닙니다. "이 방법으로는 모른다"일 뿐입니다. 그때 두 번째 방법을 씁니다.</p>
+  <h4>방법 2. 응답 시간 분석(RTA)으로 정확히 보기</h4>
+  <p>태스크 <var>i</var>의 최악은 모든 높은 우선순위 태스크와 <em>동시에</em> 깨어나는 순간입니다. 그때부터 끝날 때까지 끼어드는 횟수를 세면 됩니다.</p>
+  <div class="eq"><var>R</var><sub>i</sub> = <var>C</var><sub>i</sub> + <var>B</var><sub>i</sub> + <span class="so"><b>∑</b><span>j ∈ 더 높은 것</span></span> ⌈ <span class="fr"><span><var>R</var><sub>i</sub></span><span><var>T</var><sub>j</sub></span></span> ⌉ <var>C</var><sub>j</sub> <small><var>B</var>는 낮은 우선순위가 쥔 락 때문에 막히는 최대 시간(8장). 양쪽에 <var>R</var>이 있으므로 변하지 않을 때까지 반복해 넣는다</small></div>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 세 태스크의 응답 시간</span>
+    <p>(<var>C</var>, <var>T</var>)가 A(1, 4), B(2, 6), C(3, 12)ms이고 우선순위는 A &gt; B &gt; C, 락은 없습니다.</p>
+    <ol>
+      <li>이용률: 0.25 + 0.333 + 0.25 = <strong>0.833</strong>. 세 태스크의 한계는 0.780이라 방법 1로는 판정할 수 없습니다.</li>
+      <li>A: <var>R</var> = 1. B: 2 → 2 + ⌈2/4⌉·1 = 3 → 2 + ⌈3/4⌉·1 = <strong>3</strong>. 둘 다 통과.</li>
+      <li>C: 3에서 시작. 3 + ⌈3/4⌉·1 + ⌈3/6⌉·2 = 6.</li>
+      <li>6을 넣으면 3 + 2·1 + 1·2 = 7. 7을 넣으면 3 + 2·1 + 2·2 = 9. 9를 넣으면 3 + 3·1 + 2·2 = 10.</li>
+      <li>10을 넣으면 3 + 3·1 + 2·2 = <strong>10</strong>. 멈췄습니다. 10 ≤ 12이므로 <strong>통과</strong>입니다.</li>
+    </ol>
+  </div>
+  <p>같은 계산을 코드로 옮기면 20줄입니다. 로봇 제어기에 있을 법한 네 태스크를 넣었습니다.</p>
+  <c file="rta.c" src="../code/rta.c" check></c>
+  <p>logger는 겨우 0.5ms 차이로 통과했습니다. 이용률은 0.95로 한계(0.757)를 훌쩍 넘었는데도 말입니다. 방법 1이 얼마나 보수적인지, 그리고 이 설계에 <strong>여유가 거의 없다</strong>는 것도 함께 보입니다. 실제로 logger는 RT 태스크일 필요가 없으므로 fair로 내려보내는 것이 맞습니다.</p>
+  <div class="bench" id="schBench">
+    <header><b>실습 벤치 7-A · 스케줄 시뮬레이터</b><span>RM · EDF · RTA</span></header>
+    <div class="body">
+      <div class="seg" id="scP" role="group" aria-label="정책"><button type="button" data-v="rm" aria-pressed="true">RM (짧은 주기 먼저)</button><button type="button" data-v="inv" aria-pressed="false">거꾸로 (긴 주기 먼저)</button><button type="button" data-v="edf" aria-pressed="false">EDF (SCHED_DEADLINE)</button></div>
+      <div class="ctls">
+        <div class="ctl"><label for="scA">A 실행 시간 (주기 5ms)</label><output id="oScA"></output><input type="range" id="scA" min="0.5" max="5" step="0.5" value="1.5"></div>
+        <div class="ctl"><label for="scB">B 실행 시간 (주기 8ms)</label><output id="oScB"></output><input type="range" id="scB" min="0.5" max="8" step="0.5" value="2"></div>
+        <div class="ctl"><label for="scC">C 실행 시간 (주기 20ms)</label><output id="oScC"></output><input type="range" id="scC" min="0.5" max="14" step="0.5" value="4"></div>
+      </div>
+      <svg class="plot" id="scSvg" viewBox="0 0 640 244" role="img" aria-label="세 태스크의 40밀리초 간트 차트. 데드라인을 넘긴 작업은 빨간색"></svg>
+      <div class="readout" id="scOut"></div>
+      <div class="status g" id="scNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>해 볼 것: A 2, B 2.5, C 5로 두고 정책을 바꿔 보세요. 이용률은 0.96으로 1보다 작은데 RM에서는 C가 데드라인을 넘고 EDF에서는 모두 통과합니다. 그다음 "거꾸로"를 고르면, 이용률이 낮아도 짧은 주기의 A가 바로 무너지는 것을 볼 수 있습니다.</p>
+
+  <h3>SCHED_DEADLINE은 우선순위 대신 계약을 받는다</h3>
+  <p>"10ms마다 2ms를 주세요, 데드라인은 10ms"처럼 필요한 양을 적어 내면, 커널이 <strong>가능한지 계산해서 받거나 거절</strong>합니다. 받은 뒤에는 데드라인이 이른 순서(EDF)로 돌리고, 계약보다 많이 쓰면 다음 주기까지 멈춥니다.</p>
+  <c file="deadline.c" src="../code/deadline.c" check></c>
+  <p>두 가지를 확인했습니다. 첫째, 무한 루프를 돌아도 <strong>20%에서 막혔습니다</strong>. FIFO였다면 코어를 독점했을 것입니다. 둘째, 2코어 기계의 상한은 2 × 95% = 190%인데, 부모가 이미 20%를 쥐고 있어서 90%짜리는 하나만(합계 110%) 받아들여지고 다음 것(200%)은 거절되었습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>SCHED_FIFO</th><th>SCHED_DEADLINE</th></tr></thead>
+    <tbody>
+      <tr><td>내가 정할 것</td><td>전체 태스크 사이의 순위</td><td>이 태스크의 runtime, deadline, period</td></tr>
+      <tr><td>폭주하면</td><td>코어를 독점한다</td><td>자기 몫에서 멈춘다</td></tr>
+      <tr><td>이론적 이용률</td><td>RM 한계(~69%)부터 태스크에 따라 다름</td><td>단일 코어에서 100%</td></tr>
+      <tr><td>코어 고정</td><td>자유롭다</td><td>affinity로 못 한다. cpuset으로 나눠야 한다</td></tr>
+      <tr><td>함정</td><td>전체를 알아야 순위를 정한다</td><td>runtime을 짧게 적으면 중간에 멈춘다. fork하려면 플래그가 필요하다</td></tr>
+      <tr><td>어울리는 곳</td><td>전용 코어의 제어 루프, IRQ 스레드와 섞일 때</td><td>여러 주기 태스크가 코어를 나눠 쓸 때</td></tr>
+    </tbody>
+  </table></div>
+  <p>실무에서는 <strong>코어를 나눠 고정하고 FIFO</strong>를 쓰는 구성이 가장 흔합니다. 분석하기 쉽고, 커널의 IRQ 스레드도 FIFO이기 때문입니다.</p>
+
+  <h3>폭주하는 RT 스레드로부터 시스템을 지키는 장치</h3>
+  <p>FIFO 스레드가 무한 루프에 빠지면 그 코어에서는 셸도 ssh도 돌지 못합니다. 커널에는 안전장치가 있는데, <strong>버전에 따라 다릅니다</strong>.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>커널</th><th>장치</th><th>동작</th><th>해당 보드</th></tr></thead>
+    <tbody>
+      <tr><td>6.11까지</td><td>RT throttling</td><td>1초 중 950ms를 쓰면 <strong>무조건</strong> 나머지 50ms 동안 멈춘다. <code>sched_rt_runtime_us</code></td><td>JetPack 7.2 (6.8)</td></tr>
+      <tr><td>6.12부터</td><td>fair server</td><td>일반 태스크가 굶고 있을 때만 1초에 50ms를 내준다. <code>debugfs의 sched/fair_server</code></td><td>Pi OS (6.18), 우분투 26.04 (7.0)</td></tr>
+    </tbody>
+  </table></div>
+  <p>옛 방식은 코어를 95% 넘게 쓰는 busy-poll 루프를 <strong>1초마다 50ms씩 멈춰 세웠습니다</strong>. 그래서 많은 문서가 <code>sched_rt_runtime_us=-1</code>을 권합니다. Jetson에서는 여전히 맞는 조언이지만, 끄는 순간 안전장치도 사라집니다. 6.12 이후의 일반적인 설정(<code>CONFIG_RT_GROUP_SCHED</code> 꺼짐)에서는 이 값이 FIFO 스레드를 멈추지 않습니다. 인터넷의 튜닝 글을 볼 때는 커널 버전부터 확인하세요.</p>
+
+  <h3>코어가 여럿이면 "어디서"도 정해야 한다</h3>
+  <p>RT 클래스는 전체 코어에서 가장 높은 우선순위 <var>N</var>개를 돌리려고 태스크를 옮깁니다(push/pull). 처리율에는 좋지만, 옮길 때마다 캐시가 차가워지고 최악을 분석하기 어려워집니다. 그래서 RT 스레드는 <strong>코어에 고정</strong>하는 것이 기본입니다.</p>
+  <ul>
+    <li>Pi 5(4코어): 코어 3 = 제어 루프, 0~2 = 나머지 전부.</li>
+    <li>Orin NX(8코어, 4개씩 두 클러스터): <strong>L3를 나누는 단위가 클러스터</strong>이므로, RT 코어 둘을 같은 클러스터에 두고 그 클러스터에는 메모리를 많이 쓰는 일을 두지 않는다.</li>
+  </ul>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>모든 것을 우선순위 99로 준다.</strong> 모두 같은 우선순위면 우선순위가 없는 것입니다. 게다가 폭주했을 때 그 위에서 개입할 자리(응급용 셸, 측정 도구)가 남지 않습니다. 90 이하를 쓰세요.</li>
+      <li><strong>IRQ 스레드(FIFO 50)를 잊는다.</strong> 내 RT 루프가 CAN 응답을 기다리면서 우선순위 80으로 폴링하면, CAN의 IRQ 스레드(50)가 돌지 못해 응답이 영영 오지 않습니다.</li>
+      <li><strong><code>nice -20</code>을 실시간이라고 부른다.</strong> 같은 fair 층에서 몫이 커질 뿐입니다.</li>
+      <li><strong>스레드를 만들 때 정책이 무시된다.</strong> <code>PTHREAD_EXPLICIT_SCHED</code>를 주지 않으면 속성에 적은 정책이 버려지고 부모 것을 물려받습니다. 에러도 나지 않습니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 7-1</b><span>트레이스에 <code>prio=19</code>와 <code>prio=110</code>이 보입니다. 각각 어떤 태스크인가요?</span></summary>
+      <div class="sol"><p>19 = 99 − 80 → <span class="ans">FIFO/RR 우선순위 80</span>. 110 = 120 − 10 → <span class="ans">nice −10인 일반 태스크</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 7-2</b><span>(<var>C</var>, <var>T</var>)가 (2, 5), (2, 7), (2, 20)ms인 세 태스크를 RM으로 돌립니다. 이용률 판정과 RTA를 하세요.</span></summary>
+      <div class="sol"><p><var>U</var> = 0.4 + 0.286 + 0.1 = 0.786 &gt; 0.780, 이용률로는 판정 불가. RTA: <var>R</var><sub>1</sub> = 2. <var>R</var><sub>2</sub>: 2 → 4 → 2 + 1·2 = 4 ≤ 7. <var>R</var><sub>3</sub>: 2 → 2 + 2 + 2 = 6 → 2 + 2·2 + 1·2 = 8 → 2 + 2·2 + 2·2 = 10 → 2 + 2·2 + 2·2 = <span class="ans">10 ≤ 20, 모두 통과</span>.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 7-3</b><span>Orin(커널 6.8)에서 전용 코어를 100% 쓰는 FIFO busy-poll 루프가 1초마다 50ms씩 멈춥니다. 원인과 해결책, 해결책의 부작용은?</span></summary>
+      <div class="sol"><p><span class="ans">RT throttling</span>입니다. <code>sysctl kernel.sched_rt_runtime_us=-1</code>로 끕니다. 부작용은 그 코어의 커널 스레드가 굶을 수 있다는 것(RCU stall 경고 등)이므로, 코어를 격리해 커널의 일을 다른 코어로 옮기는 작업(11장)을 함께 해야 합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 7-4</b><span>안전 감시 태스크는 주기 100ms, 실행 0.5ms이고, 제어 루프는 주기 1ms, 실행 0.3ms입니다. "안전이 더 중요하니 높은 우선순위로"라는 의견에 어떻게 답하겠습니까?</span></summary>
+      <div class="sol"><p>안전을 위로 두면 제어 루프의 최악이 0.3 + 0.5 = 0.8ms로 늘어 여유가 줄어듭니다. 제어를 위로 두면 안전 감시는 0.5 → 0.5 + 0.3 = 0.8 → 0.5 + ⌈0.8/1⌉·0.3 = <span class="ans">0.8ms로 100ms 데드라인에 비해 충분</span>합니다. 중요도는 우선순위가 아니라 <strong>보장의 확인</strong>으로 지킵니다. (더 안전하려면 감시를 별도 코어나 MCU로 뺍니다.)</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>stop &gt; dl &gt; rt &gt; fair &gt; ext &gt; idle. 위층이 있으면 아래층은 돌지 않는다.</li>
+      <li>내부 prio = 99 − rtprio = 120 + nice. 작을수록 높다.</li>
+      <li>우선순위는 주기(데드라인) 순서. 판정은 이용률 → RTA 순서로.</li>
+      <li>DEADLINE은 계약과 격리, FIFO는 단순함과 고정 코어.</li>
+      <li>폭주 방지는 6.11까지 RT throttling, 6.12부터 fair server.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>이용률이 한계를 넘었는데도 데드라인을 모두 지킬 수 있는 이유는?</li>
+      <li>RTA 식의 올림 기호 ⌈<var>R</var>/<var>T</var>⌉는 무엇을 세고 있나?</li>
+      <li>SCHED_FIFO 스레드의 버그가 시스템 전체를 멈추는 과정을 설명하라.</li>
+    </ul>
+  </div>
+  <p>RTA 식에 <var>B</var>라는 항이 조용히 들어 있었습니다. 우선순위가 낮은 태스크가 높은 태스크를 막는 시간입니다. 어떻게 그런 일이 가능하고, 왜 화성에서도 일어났는지 다음 장에서 봅니다.</p>
+
+  <div class="quiz" data-quiz="ch7"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch7" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

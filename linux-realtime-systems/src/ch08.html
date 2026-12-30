@@ -1,0 +1,175 @@
+<!-- ============ CH8 ============ -->
+<section class="chapter col" id="ch8">
+  <div class="eyebrow">Part II · 커널의 시간 — 8장</div>
+  <h2>락과 우선순위 역전</h2>
+  <p class="goal">이 장을 마치면: 우선순위 역전이 왜 끝없이 길어질 수 있는지 시간축으로 그릴 수 있고, 우선순위 상속이 무엇을 해결하고 무엇을 해결하지 못하는지 구분할 수 있으며, RT 경로에서 락을 쓰지 않고 데이터를 주고받는 방법을 고를 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>7장의 우선순위와 RTA, 4장의 메모리 순서.</p>
+
+  <h3>낮은 우선순위가 높은 우선순위를 막는 세 단계</h3>
+  <p>태스크 셋이 있습니다. H(높음)와 L(낮음)은 같은 뮤텍스를 쓰고, M(중간)은 그 뮤텍스와 아무 상관이 없습니다.</p>
+  <ol class="steps">
+    <li>L이 뮤텍스를 잡고 짧은 일을 시작합니다.</li>
+    <li>H가 깨어나 같은 뮤텍스를 원합니다. L이 쥐고 있으니 기다립니다. 여기까지는 정상입니다. L의 일은 짧으니까요.</li>
+    <li>M이 깨어납니다. L보다 우선순위가 높으므로 L을 밀어냅니다. L은 뮤텍스를 쥔 채 멈췄고, H는 L을 기다리고, <strong>결국 H가 M을 기다립니다.</strong></li>
+  </ol>
+  <p>H가 기다리는 시간은 L의 짧은 임계 구역이 아니라 M의 실행 시간이 정합니다. M 같은 태스크가 여럿이면 끝이 없습니다. 그래서 <strong>무한(unbounded) 우선순위 역전</strong>이라고 부릅니다. 직접 만들어 봅시다. L의 임계 구역은 5ms, M은 100ms 동안 계산합니다.</p>
+  <c file="inversion.c" src="../code/inversion.c" check></c>
+  <p>첫 줄은 5 + 100 = 105ms, 둘째 줄은 5ms입니다. 바뀐 것은 뮤텍스 속성 <strong>한 줄</strong>입니다.</p>
+  <div class="call sys"><span class="lab">화성에서 일어난 일</span>
+    <p>1997년 화성에 착륙한 패스파인더는 며칠 뒤부터 가끔 스스로 재부팅했습니다. 우선순위가 높은 버스 관리 태스크가, 기상 데이터를 다루는 낮은 우선순위 태스크가 쥔 자원에 막혔고, 그사이 중간 우선순위 태스크들이 돌았습니다. 감시 로직은 버스 태스크가 제때 끝나지 않은 것을 보고 시스템을 초기화했습니다. 엔지니어들은 지상의 똑같은 장비에서 추적 기록으로 원인을 찾았고, 해당 뮤텍스의 우선순위 상속 옵션을 켜는 수정을 화성으로 보냈습니다. 여러분이 방금 실행한 예제가 바로 그 버그와 그 수정입니다.</p>
+  </div>
+
+  <h3>우선순위 상속은 "빌려주기"다</h3>
+  <p><strong>우선순위 상속(PI, priority inheritance)</strong>은 규칙 하나입니다. 내가 어떤 락을 기다리면, 락을 쥔 태스크에게 <em>내 우선순위를 빌려준다</em>. L은 잠시 H의 우선순위로 돌게 되어 M에게 밀리지 않고, 락을 놓는 순간 원래대로 돌아갑니다.</p>
+  <div class="bench" id="piBench">
+    <header><b>실습 벤치 8-A · 역전의 시간축</b><span>PRIORITY INVERSION</span></header>
+    <div class="body">
+      <div class="seg" id="piP" role="group" aria-label="뮤텍스 종류"><button type="button" data-v="none" aria-pressed="true">일반 뮤텍스</button><button type="button" data-v="pi" aria-pressed="false">우선순위 상속</button><button type="button" data-v="pc" aria-pressed="false">우선순위 상한</button></div>
+      <div class="ctls">
+        <div class="ctl"><label for="piL">L의 임계 구역 (ms)</label><output id="oPiL"></output><input type="range" id="piL" min="1" max="10" step="1" value="4"></div>
+        <div class="ctl"><label for="piM">M의 실행 시간 (ms)</label><output id="oPiM"></output><input type="range" id="piM" min="0" max="30" step="1" value="12"></div>
+        <div class="ctl"><label for="piT">H가 깨어나는 시각 (ms)</label><output id="oPiT"></output><input type="range" id="piT" min="1" max="8" step="1" value="2"></div>
+      </div>
+      <svg class="plot" id="piSvg" viewBox="0 0 640 226" role="img" aria-label="H, M, L 세 태스크의 시간축과 락을 쥔 구간"></svg>
+      <div class="legend"><span><i style="background:var(--accent)"></i>H</span><span><i style="background:var(--signal)"></i>M</span><span><i style="background:var(--ok)"></i>L</span><span><i style="background:var(--panel);border:2px solid var(--ink)"></i>락을 쥔 구간</span></div>
+      <div class="status r" id="piNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>"우선순위 상한(ceiling)"은 락을 <em>잡는 순간</em> 미리 정한 높은 우선순위로 올라가는 방식입니다(<code>PTHREAD_PRIO_PROTECT</code>). 역전이 최대 한 번으로 제한되고 교착 상태도 막아 주지만, 어떤 태스크가 이 락을 쓰는지 미리 다 알아야 합니다.</p>
+  <div class="tabs">
+    <div role="tablist" aria-label="PI 뮤텍스 사용법"><button role="tab" type="button" aria-selected="true">C (pthread)</button><button role="tab" type="button" aria-selected="false">C++</button><button role="tab" type="button" aria-selected="false">커널</button></div>
+    <div class="panel"><c file="pi_mutex.c">
+pthread_mutexattr_t a;
+pthread_mutexattr_init(&a);
+pthread_mutexattr_setprotocol(&a, PTHREAD_PRIO_INHERIT);   /* the default is PRIO_NONE */
+pthread_mutex_init(&lock, &a);
+    </c></div>
+    <div class="panel" hidden><c file="pi_mutex.hpp">
+// std::mutex cannot be created with priority inheritance: wrap pthread instead.
+class PiMutex {
+public:
+    PiMutex() {
+        pthread_mutexattr_t a;
+        pthread_mutexattr_init(&a);
+        pthread_mutexattr_setprotocol(&a, PTHREAD_PRIO_INHERIT);
+        pthread_mutex_init(&m_, &a);
+        pthread_mutexattr_destroy(&a);
+    }
+    ~PiMutex() { pthread_mutex_destroy(&m_); }
+    PiMutex(const PiMutex&) = delete;
+    PiMutex& operator=(const PiMutex&) = delete;
+    void lock()     { pthread_mutex_lock(&m_); }       // usable with std::lock_guard<PiMutex>
+    void unlock()   { pthread_mutex_unlock(&m_); }
+    bool try_lock() { return pthread_mutex_trylock(&m_) == 0; }
+private:
+    pthread_mutex_t m_;
+};
+    </c></div>
+    <div class="panel" hidden><c file="kernel_locks.c">
+struct mutex m;          /* PREEMPT_RT: built on rtmutex, so it has PI. Otherwise: no PI. */
+struct rt_mutex rm;      /* always has PI */
+spinlock_t s;            /* PREEMPT_RT: sleeping lock with PI. Otherwise: spins, preemption off. */
+raw_spinlock_t r;        /* always spins with preemption off. Keep it tiny. */
+struct semaphore sem;    /* no owner, so nobody can inherit: avoid across priorities */
+    </c></div>
+  </div>
+
+  <h3>PI가 있어도 기다리는 시간은 0이 아니다</h3>
+  <p>PI는 역전을 없애지 않고 <strong>상한을 만듭니다</strong>. 그 상한이 7장 RTA 식의 <var>B</var>입니다. 분석하기 쉬운 근사는 이렇습니다.</p>
+  <div class="eq"><var>B</var><sub>i</sub> ≤ <span class="so"><b>∑</b><span>내가 쓰는(또는 상속이 닿는) 락 k</span></span> 낮은 태스크가 락 <var>k</var>를 쥐는 최장 시간 <small>우선순위 상한 방식이면 합이 아니라 가장 긴 하나</small></div>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 락을 넣은 응답 시간</span>
+    <p>제어 루프(<var>C</var> = 300µs, 주기 1ms, 최고 우선순위)가 락 두 개를 씁니다. 로깅 태스크가 락 X를 최대 40µs, 설정 태스크가 락 Y를 최대 250µs 쥡니다. 데드라인은 600µs입니다.</p>
+    <ol>
+      <li>PI 없음: 중간 우선순위 태스크의 실행 시간이 그대로 붙으므로 <strong>상한을 말할 수 없습니다</strong>.</li>
+      <li>PI 있음: <var>B</var> = 40 + 250 = 290µs. <var>R</var> = 300 + 290 = <strong>590µs</strong>. 겨우 통과합니다.</li>
+      <li>설정 태스크를 보니 락을 쥔 채 문자열을 변환하고 있습니다. 변환을 락 밖으로 빼고 완성된 구조체만 복사하면 5µs입니다. <var>B</var> = 45, <var>R</var> = <strong>345µs</strong>.</li>
+      <li>아예 락을 쓰지 않으면 <var>R</var> = 300µs입니다.</li>
+    </ol>
+  </div>
+  <p>3번이 교훈입니다. PI를 켠 다음 할 일은 <strong>낮은 쪽 태스크의 임계 구역을 줄이는 것</strong>입니다. RT 스레드의 지연을 고치려고 RT가 아닌 코드를 고치는 셈입니다.</p>
+
+  <h3>PI로도 해결되지 않는 경우가 있다</h3>
+  <ul>
+    <li><strong>주인이 없는 동기화.</strong> 세마포어, 조건 변수, 파이프, 메시지 큐에는 "지금 쥐고 있는 사람"이 없으니 빌려줄 대상이 없습니다. "저 태스크가 신호를 줄 때까지" 기다리는 구조는 그 태스크의 우선순위를 직접 맞춰야 합니다.</li>
+    <li><strong>조건 변수와 PI 뮤텍스.</strong> 뮤텍스를 PI로 만들어도 glibc 조건 변수 내부의 동기화는 PI를 지원하지 않습니다. 가장 안쪽 루프에서는 피하고 뒤에 나오는 방법을 쓰세요.</li>
+    <li><strong>락을 쥔 채 자는 태스크.</strong> 락을 쥔 L이 디스크를 기다리면 우선순위를 아무리 올려도 디스크는 빨라지지 않습니다.</li>
+    <li><strong>보이지 않는 락.</strong> <code>malloc</code>, <code>printf</code>, 동적 로더, 로깅 라이브러리 안에는 락이 있고 대부분 PI가 아닙니다. 두 스레드가 같은 힙을 쓰는 것만으로 역전이 생깁니다.</li>
+  </ul>
+
+  <h3>RT 경로에서는 기다리지 않는 방법을 먼저 찾는다</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>상황</th><th>방법</th><th>RT 쪽의 최악</th></tr></thead>
+    <tbody>
+      <tr><td>RT → 일반: 로그, 상태 기록</td><td>SPSC 링 버퍼 (10장). 가득 차면 버리고 센다</td><td>고정된 몇 ns</td></tr>
+      <tr><td>일반 → RT: 새 목표값, 게인</td><td>이중 버퍼 + <code>trylock</code>. 못 잡으면 이번 주기는 옛값을 쓴다</td><td>고정</td></tr>
+      <tr><td>일반 → RT: 큰 표, 지도</td><td>새로 만든 뒤 포인터를 원자적으로 교체. 옛것은 RT가 안 쓰는 것을 확인하고 일반 쪽이 해제</td><td>고정</td></tr>
+      <tr><td>RT ↔ RT: 꼭 함께 고쳐야 하는 상태</td><td>PI 뮤텍스 + 짧은 임계 구역</td><td><var>B</var></td></tr>
+      <tr><td>가능하면</td><td>한 상태는 한 스레드만 쓰게 설계한다</td><td>0</td></tr>
+    </tbody>
+  </table></div>
+  <c file="params.c">
+/* Non-RT side: may take its time, but keeps the critical section to one struct copy. */
+void set_gains(const struct gains *g)
+{
+    pthread_mutex_lock(&lock);              /* PTHREAD_PRIO_INHERIT */
+    shared = *g;
+    fresh = true;
+    pthread_mutex_unlock(&lock);
+}
+
+/* RT side: never waits. Worst case it keeps last cycle's gains for one more cycle. */
+static void poll_gains(struct gains *mine)
+{
+    if (pthread_mutex_trylock(&lock) == 0) {
+        if (fresh) {
+            *mine = shared;
+            fresh = false;
+        }
+        pthread_mutex_unlock(&lock);        /* may wake a waiter: a short syscall, still bounded */
+    }
+}
+  </c>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>유저스페이스 spinlock을 만든다.</strong> 쥔 쪽이 선점당하면 기다리는 RT 스레드가 코어를 태우며 돕니다. 같은 코어라면 <em>영원히</em> 풀리지 않습니다. RT 스레드가 돌고 있으니 쥔 쪽이 돌 수 없기 때문입니다.</li>
+      <li><strong>락 순서를 정하지 않는다.</strong> PI는 교착 상태를 풀어 주지 않습니다. 락 둘을 잡을 때는 항상 같은 순서로.</li>
+      <li><strong>"경합은 거의 없으니 괜찮다"고 말한다.</strong> 거의 없는 그 한 번이 최악 지연입니다. 1장의 꼬리를 떠올리세요.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 8-1</b><span><code>inversion.c</code>에서 M이 하나 더(우선순위 60, 40ms) 있으면 두 경우의 대기 시간은 각각 얼마가 되나요?</span></summary>
+      <div class="sol"><p>PI 없음: 5 + 100 + 40 = <span class="ans">145ms</span>. PI 있음: 여전히 <span class="ans">5ms</span>. 상속 덕분에 L이 두 M보다 위에 있습니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 8-2</b><span>코어가 두 개이고 세 태스크를 고정하지 않으면 PI 없는 역전이 사라지나요?</span></summary>
+      <div class="sol"><p>이 예에서는 L이 다른 코어로 옮겨 갈 수 있어 <span class="ans">대개 가려집니다</span>. 하지만 M 같은 태스크가 코어 수만큼 있으면 다시 나타납니다. 코어가 많아질수록 버그가 드물어질 뿐이라 찾기는 더 어려워집니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 8-3</b><span>RT 스레드가 일반 스레드에게 일을 시키고 <code>sem_wait</code>으로 결과를 기다립니다. PI 뮤텍스로 바꾸면 해결될까요?</span></summary>
+      <div class="sol"><p><span class="ans">아니오.</span> 기다리는 대상이 락이 아니라 "일의 완료"입니다. 일반 스레드의 우선순위를 필요한 만큼 올리거나, 결과를 기다리지 말고 다음 주기에 있으면 쓰는 구조로 바꿔야 합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 8-4</b><span>주기 1ms, <var>C</var> = 400µs인 최고 우선순위 루프가 PI 뮤텍스 세 개를 씁니다. 낮은 태스크들이 쥐는 최장 시간은 60, 80, 120µs입니다. 상속과 상한 방식 각각의 최악 응답 시간은?</span></summary>
+      <div class="sol"><p>상속: 400 + (60 + 80 + 120) = <span class="ans">660µs</span>. 상한: 400 + 120 = <span class="ans">520µs</span>.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>무한 역전 = 락을 쥔 L이 무관한 M에게 밀려 H까지 멈추는 것.</li>
+      <li>PI는 H의 우선순위를 L에게 빌려줘 대기를 "L의 임계 구역"으로 제한한다. pthread에서는 직접 켜야 한다.</li>
+      <li>주인이 없는 동기화(세마포어, 조건 변수)에는 PI가 통하지 않는다.</li>
+      <li>RT 경로의 순서: 공유하지 않기 → 무대기 자료구조 → trylock → 짧은 PI 뮤텍스.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>역전에서 H가 기다리는 시간을 결정하는 것은 누구인가? PI를 켜면 누구로 바뀌나?</li>
+      <li>RT 스레드의 지연을 줄이려고 로깅 스레드의 코드를 고쳐야 하는 이유는?</li>
+      <li>같은 코어에서 유저스페이스 spinlock이 왜 영원히 멈출 수 있나?</li>
+    </ul>
+  </div>
+  <p>커널 안에도 락은 수만 개가 있고, 일반 커널의 spinlock에는 PI가 없습니다. 이것들을 통째로 바꾼 것이 다음 장의 주인공 PREEMPT_RT입니다.</p>
+
+  <div class="quiz" data-quiz="ch8"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch8" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

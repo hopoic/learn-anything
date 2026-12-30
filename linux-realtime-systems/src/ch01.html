@@ -1,0 +1,162 @@
+<!-- ============ CH1 ============ -->
+<section class="chapter col" id="ch1">
+  <div class="eyebrow">Part I · 하드웨어의 시간 — 1장</div>
+  <h2>실시간이란 무엇인가</h2>
+  <p class="goal">이 장을 마치면: 지연·지터·드리프트·데드라인을 구분해 말할 수 있고, 평균이 아니라 최댓값으로 시스템을 평가하는 이유를 숫자로 설명할 수 있으며, 요구 사항을 응답 시간 예산으로 나눌 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>C로 스레드를 만들어 본 경험. 나머지는 이 책에서 설명합니다.</p>
+
+  <h3>실시간은 "빠르다"가 아니라 "늦지 않는다"이다</h3>
+  <p>실시간 시스템은 <strong>결과의 값뿐 아니라 결과가 나온 시각까지 맞아야</strong> 정답인 시스템입니다. 모터에 줄 전류를 완벽하게 계산했어도 5ms 늦게 내보내면 틀린 답입니다. 그래서 묻는 질문이 다릅니다. 일반 시스템은 "평균적으로 얼마나 빠른가"를 묻고, 실시간 시스템은 "<strong>가장 늦을 때 얼마나 늦는가</strong>"를 묻습니다.</p>
+  <p>이 차이는 설계 선택을 뒤집습니다. 캐시, 투기 실행, 동적 클럭, 지연 할당, 배치 처리 같은 현대 컴퓨터의 성능 기법은 거의 다 평균을 줄이는 대신 최악을 늘리거나 예측하기 어렵게 만듭니다. 이 책의 절반은 "평균을 위해 만든 장치가 최악을 어떻게 망치는가"에 대한 이야기입니다.</p>
+
+  <h3>네 단어를 정확히 구분하면 대화가 달라진다</h3>
+  <p>주기 1ms로 도는 루프를 생각합니다. <var>k</var>번째 주기의 <strong>예정 시각</strong>은 <var>t</var><sub>0</sub> + <var>k</var>·<var>T</var>입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>말</th><th>뜻</th><th>이 책의 기호</th><th>나빠지면</th></tr></thead>
+    <tbody>
+      <tr><td>지연 (latency)</td><td>예정 시각(또는 사건)부터 내 코드가 실제로 시작한 시각까지</td><td><var>L</var></td><td>위상이 밀린다</td></tr>
+      <tr><td>지터 (jitter)</td><td>그 지연이 매번 달라지는 폭. 보통 최대 − 최소</td><td><var>J</var> = <var>L</var><sub>max</sub> − <var>L</var><sub>min</sub></td><td>주기가 들쭉날쭉해진다</td></tr>
+      <tr><td>드리프트 (drift)</td><td>오차가 주기마다 <em>쌓이는</em> 것</td><td>—</td><td>오래 돌수록 끝없이 어긋난다</td></tr>
+      <tr><td>데드라인 (deadline)</td><td>늦어도 이때까지는 끝나야 하는 시각</td><td><var>D</var></td><td>넘기면 실패로 센다</td></tr>
+    </tbody>
+  </table></div>
+  <p>지연이 항상 똑같이 50µs라면 대개 문제가 아닙니다. 제어기가 상수 지연으로 보상할 수 있습니다. 괴로운 것은 지터입니다. 드리프트는 더 나쁘지만, 다행히 코드 한 줄을 고쳐 없앨 수 있습니다(2장).</p>
+  <figure class="fig">
+    <svg viewBox="0 0 640 210" role="img" aria-label="예정 시각과 실제 시작 시각을 비교한 시간축. 지연은 예정부터 시작까지, 응답 시간은 예정부터 완료까지">
+      <line class="sv-ln" x1="20" y1="120" x2="625" y2="120" marker-end="url(#arw)"/>
+      <line class="sv-ln" x1="60" y1="40" x2="60" y2="140" stroke-dasharray="4 4"/><line class="sv-ln" x1="250" y1="40" x2="250" y2="140" stroke-dasharray="4 4"/><line class="sv-ln" x1="440" y1="40" x2="440" y2="140" stroke-dasharray="4 4"/>
+      <text class="sv-m" x="60" y="156" text-anchor="middle">t0</text><text class="sv-m" x="250" y="156" text-anchor="middle">t0 + T</text><text class="sv-m" x="440" y="156" text-anchor="middle">t0 + 2T</text>
+      <rect class="sv-af" x="74" y="86" width="60" height="34"/><rect class="sv-af" x="292" y="86" width="60" height="34"/><rect class="sv-af" x="450" y="86" width="60" height="34"/>
+      <text class="sv-t" x="104" y="108" text-anchor="middle">작업</text><text class="sv-t" x="322" y="108" text-anchor="middle">작업</text><text class="sv-t" x="480" y="108" text-anchor="middle">작업</text>
+      <line class="sv-s" x1="250" y1="70" x2="290" y2="70" marker-end="url(#arws)"/><text class="sv-t" x="270" y="60" text-anchor="middle">지연 L</text>
+      <line class="sv-ac" x1="250" y1="34" x2="350" y2="34" marker-end="url(#arwa)"/><text class="sv-t" x="300" y="24" text-anchor="middle">응답 시간 R</text>
+      <text class="sv-t" x="20" y="182">가운데 주기만 지연이 크다. 세 지연의 최대와 최소의 차가 지터 J.</text><text class="sv-t" x="20" y="202">다음 주기는 제자리로 돌아왔으므로 드리프트는 없다.</text>
+    </svg>
+    <figcaption>그림 1-1. 지연은 시작까지, 응답 시간은 완료까지. 데드라인과 비교하는 것은 응답 시간이다.</figcaption>
+  </figure>
+
+  <h3>하드, 펌, 소프트는 "늦으면 어떻게 되는가"로 나눈다</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>종류</th><th>한 번 늦으면</th><th>예</th><th>설계 태도</th></tr></thead>
+    <tbody>
+      <tr><td>하드 (hard)</td><td>시스템 실패 또는 사고</td><td>모터 전류 제어, 에어백, 비상 정지</td><td>최악을 분석하고, 못 하면 리눅스 밖으로 뺀다</td></tr>
+      <tr><td>펌 (firm)</td><td>그 결과는 버려야 하지만 시스템은 산다</td><td>카메라 프레임, 오디오 버퍼</td><td>늦은 것을 감지해 버린다</td></tr>
+      <tr><td>소프트 (soft)</td><td>품질이 조금 나빠진다</td><td>UI 반응, 지도 갱신</td><td>평균과 백분위수로 관리한다</td></tr>
+    </tbody>
+  </table></div>
+  <p>주의할 점은, 하드냐 소프트냐가 <strong>지연의 크기와 무관</strong>하다는 것입니다. 데드라인이 1초인 하드 실시간도 있고 100µs인 소프트 실시간도 있습니다. 그리고 하드 실시간과 <strong>안전 인증</strong>도 다른 말입니다. 인증은 "제때 끝난다"를 증거와 절차로 증명하는 일이고, 일반 리눅스 커널은 그 증명의 대상으로 만들어지지 않았습니다.</p>
+
+  <h3>평균은 거짓말을 하고, 꼬리가 진실을 말한다</h3>
+  <p>같은 1kHz 루프를 바쁜 CPU 위에서 두 가지 정책으로 돌려 봅니다. 경쟁하는 일반 스레드 네 개가 같은 CPU를 쓰고 있습니다.</p>
+  <c file="jitter.c" src="../code/jitter.c" check></c>
+  <p>위쪽 줄의 중앙값(p50)만 보면 60µs, 나쁘지 않습니다. 그런데 100번에 한 번은 2ms 가까이, 최악은 4ms 가까이 늦습니다. 3초 동안 54번은 한 주기를 통째로 놓쳤습니다. 아래쪽은 코드가 똑같고 <strong>스케줄링 정책만</strong> 바꿨습니다. 최댓값이 160분의 1로 줄었습니다. 왜 그런지는 7장에서 봅니다. 지금 기억할 것은 이것입니다. <strong>평균 한 줄만 적힌 실시간 성능 보고서는 아무것도 말하지 않은 것</strong>입니다.</p>
+
+  <div class="bench" id="tailBench">
+    <header><b>실습 벤치 1-A · 평균 뒤에 숨은 꼬리</b><span>TAIL LATENCY</span></header>
+    <div class="body">
+      <div class="ctls">
+        <div class="ctl"><label for="tlP">드문 사건이 일어날 확률 (주기당)</label><output id="oTlP"></output><input type="range" id="tlP" min="-6" max="-2" step="0.5" value="-4"></div>
+        <div class="ctl"><label for="tlS">드문 사건의 지연 크기 (µs)</label><output id="oTlS"></output><input type="range" id="tlS" min="100" max="2000" step="50" value="800"></div>
+        <div class="ctl"><label for="tlN">측정 시간 (1kHz 기준)</label><output id="oTlN"></output><input type="range" id="tlN" min="0" max="6" step="1" value="1"></div>
+        <div class="ctl"><label for="tlD">허용 지연 (µs)</label><output id="oTlD"></output><input type="range" id="tlD" min="50" max="1000" step="50" value="300"></div>
+      </div>
+      <button class="btn pri" type="button" id="tlGo">다시 측정하기</button>
+      <svg class="plot" id="tlSvg" viewBox="0 0 600 236" role="img" aria-label="지연 히스토그램, 세로축은 로그 눈금"></svg>
+      <div class="readout" id="tlOut"></div>
+      <div class="status g" id="tlNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>확률을 10⁻⁵으로 두고 "10초"만 측정해 보세요. 대부분 합격으로 나옵니다. 같은 시스템을 하루 측정하면 수백 번 어긴 것이 보입니다. <strong>측정하지 못한 것과 일어나지 않는 것은 다릅니다.</strong></p>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 드문 사건은 얼마나 자주 오는가</span>
+    <p>1kHz 루프에서 한 주기가 데드라인을 넘길 확률이 <var>p</var> = 10⁻⁶이라고 합시다. "백만 번에 한 번"은 안전하게 들립니다.</p>
+    <ol>
+      <li>한 시간의 주기 수: 1000 × 3600 = 3.6 × 10⁶.</li>
+      <li>한 시간에 기대되는 실패: 3.6 × 10⁶ × 10⁻⁶ = <strong>3.6번</strong>.</li>
+      <li>10분 시험(6 × 10⁵번)에서 한 번도 못 볼 확률: (1 − 10⁻⁶)<sup>600000</sup> ≈ e<sup>−0.6</sup> ≈ <strong>0.55</strong>. 절반 넘게 합격합니다.</li>
+      <li>이런 결함을 95% 확률로 한 번 이상 보려면 e<sup>−<var>Np</var></sup> = 0.05, 곧 <var>Np</var> ≈ 3이 필요합니다. <var>N</var> = 3 × 10⁶번, <strong>50분</strong>입니다.</li>
+    </ol>
+  </div>
+  <p>4번의 결과는 어림 규칙으로 외워 둘 만합니다. <strong>실패 없이 <var>N</var>번 통과했다면, 95% 신뢰로 말할 수 있는 실패 확률은 3/<var>N</var> 이하</strong>입니다. 12장에서 시험 시간을 정할 때 씁니다.</p>
+
+  <h3>응답 시간은 여러 층의 합이고, 이 책의 목차가 그 층이다</h3>
+  <p>타이머가 울린 순간부터 내 코드가 답을 내놓는 순간까지를 층으로 쪼갭니다.</p>
+  <div class="eq"><var>R</var> = <span class="term">하드웨어</span> + <span class="term">인터럽트</span> + <span class="term">스케줄러</span> + <span class="term">내 코드</span> + <span class="term">방해</span> ≤ <var>D</var> <small>각 항에는 평균이 아니라 최댓값을 넣는다</small></div>
+  <div class="tbl"><table>
+    <thead><tr><th>층</th><th>늦어지는 이유</th><th>장</th></tr></thead>
+    <tbody>
+      <tr><td>하드웨어</td><td>타이머 분해능, 깨어나는 시간, 분기 예측 실패, 캐시 미스, 펌웨어(EL3, SMI)</td><td>2~4, 11</td></tr>
+      <tr><td>인터럽트</td><td>인터럽트가 꺼진 구간, 앞선 핸들러</td><td>5, 9</td></tr>
+      <tr><td>스케줄러</td><td>선점이 막힌 구간, 더 높은 우선순위, 문맥 전환</td><td>6, 7, 9</td></tr>
+      <tr><td>내 코드</td><td>실행 시간의 최악, 페이지 폴트, 시스템 콜</td><td>4, 10</td></tr>
+      <tr><td>방해</td><td>락을 쥔 낮은 우선순위, 다른 코어와의 메모리 경쟁</td><td>8, 11</td></tr>
+    </tbody>
+  </table></div>
+  <div class="work"><span class="lab">손으로 따라 풀기 2 · 1ms 주기의 예산 짜기</span>
+    <p>로봇 관절 제어 루프가 1ms마다 돕니다. 센서 읽기 80µs, 계산 150µs, 명령 쓰기 70µs가 최악의 실행 시간입니다. 명령은 늦어도 주기의 절반(500µs) 안에 나가야 합니다. 깨어나는 지연에 얼마를 쓸 수 있을까요?</p>
+    <ol>
+      <li>내 코드: 80 + 150 + 70 = 300µs.</li>
+      <li>남는 것: 500 − 300 = 200µs.</li>
+      <li>설계 여유 30%를 떼면 200 × 0.7 = <strong>140µs</strong>. 이것이 "커널과 하드웨어에게 줄 수 있는 최대 지연"입니다.</li>
+      <li>이제 할 일이 정해졌습니다. <code>cyclictest</code>의 최댓값이 부하 속에서 140µs를 넘지 않는 플랫폼을 고르거나 만드는 것입니다.</li>
+    </ol>
+  </div>
+  <div class="call sys"><span class="lab">임베디드 엔지니어의 눈으로</span>
+    <p>부팅 시간 최적화를 해 본 분이라면 이 식이 익숙할 것입니다. 전체 시간을 단계로 쪼개고, 단계마다 책임자와 상한을 정하고, 넘친 단계를 파고듭니다. 다른 점은 하나입니다. 부팅은 한 번 재면 되지만, 실시간은 <strong>수백만 번 중 가장 나쁜 한 번</strong>을 재야 합니다.</p>
+  </div>
+
+  <h3>제어기가 견디는 지터는 주기의 크기가 정한다</h3>
+  <p>"지터가 100µs"라는 말은 그 자체로 좋지도 나쁘지도 않습니다. 비교 대상은 주기와 물체의 빠르기입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>고리</th><th>전형적 주기</th><th>100µs 지터는 주기의</th><th>어디에 두나</th></tr></thead>
+    <tbody>
+      <tr><td>모터 전류</td><td>50~100µs</td><td>100~200%</td><td>MCU, FPGA, 모터 드라이버 IC</td></tr>
+      <tr><td>속도·위치, 전신 제어</td><td>1~2ms</td><td>5~10%</td><td>RT 리눅스 또는 MCU</td></tr>
+      <tr><td>경로 추종</td><td>20~50ms</td><td>0.5% 이하</td><td>일반 리눅스로도 대개 충분</td></tr>
+      <tr><td>인지, 계획</td><td>50ms 이상</td><td>무시할 수 있음</td><td>일반 리눅스 + GPU</td></tr>
+    </tbody>
+  </table></div>
+  <p>그래서 로봇의 구조가 층으로 나뉩니다. 빠른 고리일수록 하드웨어에 가깝게 내려갑니다. 리눅스는 가운데 층에서 가장 쓸모가 있고, 이 책은 그 층을 제대로 만드는 법을 다룹니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>책상 위에서 재고 끝낸다.</strong> 지연의 최댓값은 네트워크, 저장 장치, GPU, 메모리가 함께 바쁠 때 나옵니다. 부하 없는 측정은 최선의 경우를 잰 것입니다.</li>
+      <li><strong>CPU가 빠르면 해결된다고 믿는다.</strong> 최악 지연의 주범은 연산 속도가 아니라 "지금은 끼어들 수 없는 구간"입니다. 클럭을 두 배로 올려도 그 구간은 그대로일 수 있습니다.</li>
+      <li><strong>"실시간 커널"을 깔면 끝이라고 생각한다.</strong> 커널이 제때 깨워 줘도 내 코드가 페이지 폴트를 내거나 락을 기다리면 똑같이 늦습니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 1-1</b><span>지연을 다섯 번 재니 12, 15, 11, 48, 14µs였습니다. 평균 지연, 최대 지연, 지터를 구하고, 셋 중 어느 것을 데드라인과 비교해야 하는지 말하세요.</span></summary>
+      <div class="sol"><p>평균 = 100/5 = 20µs, 최대 = 48µs, 지터 = 48 − 11 = 37µs. 데드라인에는 <span class="ans">최대 지연 + 최악 실행 시간</span>을 비교합니다. 지터는 제어 품질을 따질 때 봅니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 1-2</b><span>250Hz 제어 루프를 24시간 돌려 데드라인을 한 번도 넘기지 않았습니다. 95% 신뢰로 말할 수 있는 주기당 실패 확률의 상한은?</span></summary>
+      <div class="sol"><p><var>N</var> = 250 × 86400 = 2.16 × 10⁷. 3/<var>N</var> = <span class="ans">약 1.4 × 10⁻⁷</span>. 한 달(6.5 × 10⁸번)이면 여전히 최대 90번쯤까지는 배제하지 못합니다. 시험만으로 "절대 안 넘는다"를 말할 수 없는 이유입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 1-3</b><span>어떤 시스템은 지연이 항상 200µs ± 2µs이고, 다른 시스템은 평균 20µs에 최대 180µs입니다. 1kHz 자세 제어에 어느 쪽이 나은가요?</span></summary>
+      <div class="sol"><p>대개 <span class="ans">첫째</span>입니다. 지터가 4µs라서 지연을 상수로 보고 제어기에서 보상할 수 있습니다. 둘째는 지터가 크고 예측할 수 없습니다. 다만 데드라인이 190µs라면 첫째는 항상 실패하므로, 요구 사항을 먼저 봐야 합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 1-4</b><span>주기 2ms, 최악 실행 시간 0.9ms, 데드라인 = 주기. 여유를 25% 두려면 커널 지연은 몇 µs까지 허용되나요?</span></summary>
+      <div class="sol"><p>2000 − 900 = 1100µs, 25%를 남기면 1100 × 0.75 = <span class="ans">825µs</span>. 이 정도면 RT 정책만 써도 될 가능성이 있지만, 부하를 걸고 최댓값을 확인해야 합니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>실시간 = 늦지 않음의 보장. 평가 기준은 평균이 아니라 최댓값.</li>
+      <li>지연은 시작까지, 응답 시간은 완료까지, 지터는 지연의 폭, 드리프트는 쌓이는 오차.</li>
+      <li>실패 없이 <var>N</var>번 통과 → 실패 확률은 95% 신뢰로 3/<var>N</var> 이하.</li>
+      <li>예산은 데드라인에서 거꾸로 짠다. 내 코드의 최악을 빼고, 여유를 떼고, 남은 것이 플랫폼 요구 사항이다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>지연이 크지만 일정한 시스템과 작지만 들쭉날쭉한 시스템 중 왜 앞의 것이 다루기 쉬운가?</li>
+      <li>"10분 동안 문제 없었다"가 왜 약한 증거인가?</li>
+      <li>응답 시간을 이루는 다섯 층을 순서대로 말하고, 각각을 늘리는 원인을 하나씩 대라.</li>
+    </ul>
+  </div>
+  <p>시각을 따지려면 먼저 "지금 몇 시인가"와 "그때 깨워 줘"를 하드웨어가 어떻게 해 주는지 알아야 합니다. 다음 장에서 시계와 알람을 분해합니다.</p>
+
+  <div class="quiz" data-quiz="ch1"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch1" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

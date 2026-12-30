@@ -1,0 +1,163 @@
+<!-- ============ CH14 ============ -->
+<section class="chapter col" id="ch14">
+  <div class="eyebrow">Part IV · 설계 + 실전 — 14장</div>
+  <h2>실전: 미니 RT 제어기</h2>
+  <p class="goal">이 장을 마치면: 1kHz 제어 루프, 무대기 로거, 감시자를 갖춘 제어기를 여러분의 보드에서 돌리고, 부하 시험으로 합격과 불합격을 판정하며, 결과를 근거로 개선할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>앞의 모든 장. Pi 5나 Orin이 있으면 가장 좋고, 아무 리눅스 PC에서나 시작할 수 있습니다.</p>
+
+  <h3>사양: 무엇을 만들고 무엇을 합격으로 볼 것인가</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>항목</th><th>요구</th><th>근거 장</th></tr></thead>
+    <tbody>
+      <tr><td>제어 루프</td><td>1kHz, 드리프트 없음, 가상 모터의 속도를 PI 제어</td><td>2</td></tr>
+      <tr><td>깨어남 지연</td><td>부하 속 최댓값 ≤ 140µs (1장의 예산)</td><td>1, 12</td></tr>
+      <tr><td>RT 경로</td><td>할당, 파일 입출력, 기다리는 락 없음</td><td>8, 10</td></tr>
+      <tr><td>페이지 폴트</td><td>루프 시작 이후 사실상 0</td><td>4</td></tr>
+      <tr><td>기록</td><td>모든 주기를 CSV로. 로거가 멈춰도 제어는 계속</td><td>10</td></tr>
+      <tr><td>놓친 주기</td><td>건너뛰고 세기, 위상 유지</td><td>10</td></tr>
+      <tr><td>감시</td><td>100ms 동안 심장 박동이 없으면 안전 정지</td><td>13</td></tr>
+      <tr><td>자가 보고</td><td>평균, p99, p99.9, 최대, 폴트, 비자발적 전환</td><td>12</td></tr>
+    </tbody>
+  </table></div>
+  <figure class="fig">
+    <svg viewBox="0 0 640 220" role="img" aria-label="RT 스레드, 로거, 감시자 세 스레드와 링 버퍼, 심장 박동의 연결">
+      <rect class="sv-af" x="20" y="24" width="190" height="120" rx="8"/><text class="sv-t" x="115" y="48" text-anchor="middle" style="font-weight:600">rt_main (FIFO 80)</text><text class="sv-m" x="115" y="74" text-anchor="middle">sleep_until(next)</text><text class="sv-m" x="115" y="94" text-anchor="middle">plant → pi_control</text><text class="sv-m" x="115" y="114" text-anchor="middle">push · 통계 · 심장 박동</text>
+      <rect class="sv-r3" x="270" y="44" width="120" height="50" rx="6"/><text class="sv-t" x="330" y="66" text-anchor="middle">링 버퍼</text><text class="sv-m" x="330" y="84" text-anchor="middle">4096 samples</text>
+      <rect class="sv-r1" x="450" y="24" width="170" height="70" rx="8"/><text class="sv-t" x="535" y="48" text-anchor="middle" style="font-weight:600">logger (일반)</text><text class="sv-m" x="535" y="74" text-anchor="middle">50 ms마다 → rtctl.csv</text>
+      <rect class="sv-r1" x="450" y="130" width="170" height="70" rx="8"/><text class="sv-t" x="535" y="154" text-anchor="middle" style="font-weight:600">main (감시자)</text><text class="sv-m" x="535" y="180" text-anchor="middle">100 ms마다 박동 확인</text>
+      <path class="sv-ac" d="M210 69 L268 69" marker-end="url(#arwa)"/><path class="sv-ln" d="M390 69 L448 62" marker-end="url(#arw)"/>
+      <path class="sv-s" d="M210 128 L448 160" marker-end="url(#arws)"/><text class="sv-m" x="320" y="134" text-anchor="middle">heartbeat</text>
+      <path class="sv-ln" d="M448 184 L115 184 L115 146" marker-end="url(#arw)"/><text class="sv-m" x="280" y="200" text-anchor="middle">stop 요청</text>
+    </svg>
+    <figcaption>그림 14-1. 세 스레드. RT 쪽에서 나가는 화살표는 모두 기다림이 없다.</figcaption>
+  </figure>
+
+  <h3>본체: rtctl.c</h3>
+  <p>10장의 <code>rt_setup.h</code>, <code>spsc.h</code>와 같은 폴더에 두고 빌드합니다. 출력은 책의 기계에서 10초 돌린 결과입니다.</p>
+  <c file="rtctl.c" src="../code/rtctl.c" check></c>
+  <sh file="build_and_run.sh">
+gcc -std=gnu11 -O2 -Wall -Wextra -pthread rtctl.c -o rtctl -lm
+sudo ./rtctl 60 3          # 60 seconds on CPU 3
+  </sh>
+  <p>결과를 함께 읽어 봅시다.</p>
+  <ul>
+    <li><strong>overruns 0</strong>: 10,015번 중 한 번도 주기를 놓치지 않았습니다.</li>
+    <li><strong>p99.9 &lt; 156, max 280.8µs</strong>: 하지만 요구는 최댓값 140µs입니다. 한가한 상태에서도 넘었으니 <strong>이 기계는 불합격</strong>입니다. 가상 머신이고 RT 커널도 아니므로 예상한 결과입니다. 데드라인(1ms)을 지켰다는 것과 예산(140µs)을 지켰다는 것은 다른 판정입니다.</li>
+    <li><strong>page faults 1/0</strong>: 마이너 폴트 한 번. <code>mlockall</code> 뒤에도 통계 배열이나 커널이 준비하는 페이지에서 한두 번 날 수 있습니다. 시간에 따라 <em>늘어나지 않으면</em> 괜찮습니다. 수백이 나오면 준비 단계가 빠진 것입니다.</li>
+    <li><strong>involuntary switches 0</strong>: 아무도 이 스레드를 밀어내지 못했습니다. 우선순위와 코어 배치가 의도대로라는 증거입니다.</li>
+  </ul>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 제어기가 제대로 도는지 CSV로 확인하기</span>
+    <p>모터 모델은 이득 20, 시정수 50ms인 1차 시스템이고 목표는 1초마다 5와 15rad/s를 오갑니다.</p>
+    <ol>
+      <li>정상 상태에서 속도 = 20 × 출력이므로 5rad/s의 출력은 5 ÷ 20 = <strong>0.25</strong>, 15rad/s는 <strong>0.75</strong>.</li>
+      <li>첫 주기의 비례 출력은 0.05 × (5 − 0) = <strong>0.25</strong>. CSV 첫 줄의 <code>out</code>이 0.2500인지 보세요.</li>
+      <li>둘째 줄의 속도: 0 + 0.001 × (0 + 20 × 0.25) ÷ 0.05 = <strong>0.1rad/s</strong>. 실제 기록도 0.100입니다.</li>
+      <li>초마다 뒤쪽에서 <code>out</code>이 0.25와 0.75에 머물면 제어가 맞게 도는 것입니다.</li>
+    </ol>
+  </div>
+
+  <h3>합격 시험을 자동으로 만든다</h3>
+  <p>손으로 하는 시험은 곧 안 하게 됩니다. 부하를 걸고, 돌리고, 판정하는 스크립트를 처음부터 둡니다.</p>
+  <sh file="accept.sh" src="../code/accept.sh"></sh>
+  <p>같은 기계에서 <code>sudo ./accept.sh 10 1 140</code>을 돌리면 최댓값이 1,852µs까지 튀고 주기를 9번 놓쳐 <code>FAIL: overruns or stall</code>로 끝났습니다. 한가할 때는 보이지 않던 실패가 부하를 걸자 10초 만에 드러난 것입니다. 이제 여러분의 보드 차례입니다. 처음에는 60초로 빠르게, 설정을 확정하면 12장에서 계산한 시간만큼 돌리세요.</p>
+  <div class="bench" id="histBench">
+    <header><b>실습 벤치 14-A · cyclictest 히스토그램 판정기</b><span>ACCEPTANCE</span></header>
+    <div class="body">
+      <p style="font-size:14.5px"><code>cyclictest … -h 400 -q</code>의 출력을 붙여 넣으세요. 처음 들어 있는 것은 이 책의 기계에서 FIFO 90, 부하 속 10초를 잰 결과를 10µs 단위로 묶은 것입니다.</p>
+      <textarea id="hsIn" spellcheck="false" aria-label="cyclictest 히스토그램 출력"></textarea>
+      <div class="ctls" style="margin-top:8px">
+        <div class="ctl"><label for="hsL">허용 지연 (µs)</label><output id="oHsL"></output><input type="range" id="hsL" min="20" max="600" step="10" value="140"></div>
+        <div class="ctl"><label for="hsR">하루에 허용하는 초과 횟수</label><select id="hsR"><option value="0.1">0.1 (열흘에 한 번)</option><option value="1" selected>1</option><option value="100">100</option><option value="10000">10000</option></select></div>
+      </div>
+      <svg class="plot" id="hsSvg" viewBox="0 0 640 246" role="img" aria-label="지연 히스토그램, 세로축 로그"></svg>
+      <div class="readout" id="hsOut"></div>
+      <div class="status r" id="hsNote" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <h3>서비스로 만들어 부팅과 함께 띄우기</h3>
+  <p>루트로 돌리는 대신 필요한 권한만 줍니다. systemd가 우선순위 한도, 메모리 잠금 한도, 코어 배치, 재시작을 맡습니다.</p>
+  <sh file="/etc/systemd/system/rtctl.service">
+[Unit]
+Description=Mini RT controller
+After=multi-user.target
+
+[Service]
+ExecStart=/opt/rtctl/rtctl 86400 3
+WorkingDirectory=/var/lib/rtctl
+StateDirectory=rtctl
+User=robot
+LimitRTPRIO=80
+LimitMEMLOCK=infinity
+AmbientCapabilities=CAP_SYS_NICE
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+  </sh>
+  <p><code>/dev/cpu_dma_latency</code>는 보통 루트만 쓸 수 있으므로 udev 규칙으로 <code>robot</code> 그룹에 열어 주거나, 11장의 idle 상태 제한을 부팅 스크립트에서 합니다. 열리지 않으면 프로그램이 알려 주고 계속 돕니다.</p>
+
+  <h3>개선 순서: 측정이 다음 할 일을 정한다</h3>
+  <ol class="steps">
+    <li><strong>기준선</strong>: 일반 커널에서 <code>accept.sh 600 3 140</code>. 결과를 12장의 노트에 적습니다.</li>
+    <li><strong>RT 커널</strong>: 9장의 방법으로 설치하고 다시. 여기서 가장 크게 줄어듭니다.</li>
+    <li><strong>절전과 클럭</strong>: 한가할 때와 바쁠 때를 비교해 한가할 때가 나쁘면 11장의 idle 제한, <code>performance</code>.</li>
+    <li><strong>격리</strong>: <code>isolcpus</code>, <code>irqaffinity</code>. 효과가 없으면 되돌립니다.</li>
+    <li><strong>범인 추적</strong>: 그래도 넘으면 <code>rtla timerlat -a</code>로 이름을 알아냅니다.</li>
+    <li><strong>구조 변경</strong>: 벤더 드라이버가 범인이고 고칠 수 없다면 13장으로. 그 일을 MCU로 옮깁니다.</li>
+  </ol>
+
+  <h3>확장 과제</h3>
+  <ol class="steps">
+    <li><strong>진짜 출력</strong>: 매 주기 GPIO를 토글하고(<code>libgpiod</code>) 오실로스코프나 로직 분석기로 주기의 흔들림을 재서 프로그램이 보고한 지연과 비교한다.</li>
+    <li><strong>파라미터 통로</strong>: 8장의 <code>poll_gains</code>를 붙여 실행 중에 게인을 바꾼다. 바꾸는 동안 최대 지연이 변하지 않는 것을 보인다.</li>
+    <li><strong>일부러 망가뜨리기</strong>: RT 루프에 <code>printf</code>, <code>malloc(1 &lt;&lt; 20)</code>, PI 없는 뮤텍스를 하나씩 넣고 지연 분포가 어떻게 변하는지 기록한다. 이 책에서 가장 많이 배우는 과제입니다.</li>
+    <li><strong>SCHED_DEADLINE 판</strong>: 7장의 <code>reserve()</code>로 바꾸고 FIFO 판과 최악을 비교한다. 코어 고정이 왜 실패하는지도 확인한다.</li>
+    <li><strong>안전 정지</strong>: 연속 세 번 놓치면 출력을 0으로 줄이는 상태 기계를 넣고, RT 루프에 일부러 무한 루프를 넣어 감시자가 잡는지 시험한다. 이때 <code>pthread_join</code>이 영영 끝나지 않는 것을 보고, 종료 방법까지 설계한다.</li>
+    <li><strong>MCU와 연결</strong>: Pico나 STM32에 궤적 버퍼와 명령 시간 초과 정지를 만들고, 리눅스를 <code>echo b &gt; /proc/sysrq-trigger</code>로 갑자기 재부팅해도 모터가 부드럽게 서는지 본다. (모터를 띄워 놓고, 비상 정지를 손에 쥐고 하세요.)</li>
+  </ol>
+
+  <h3>최종 체크리스트</h3>
+  <ul>
+    <li>최댓값, 표본 수, 부하 조건을 함께 적었는가?</li>
+    <li><code>next += period</code>와 <code>TIMER_ABSTIME</code>을 쓰는가?</li>
+    <li>RT 경로의 모든 호출에 대해 상한을 말할 수 있는가?</li>
+    <li>RT 스레드의 정책, 우선순위, 코어를 <code>ps -eLo cls,rtprio,psr,comm</code>으로 확인했는가?</li>
+    <li>커널 IRQ 스레드까지 넣은 우선순위 지도가 있는가?</li>
+    <li>일반 세계가 통째로 멈춰도 RT 세계가 도는가?</li>
+    <li>RT 세계가 멈췄을 때 구동부가 안전해지는가?</li>
+    <li>제품에서도 지연을 계속 재고, 초과를 보고하는가?</li>
+  </ul>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 14-1</b><span><code>rt_main</code>에서 <code>atomic_fetch_add(&amp;heartbeat, 1)</code>을 <code>sleep_until</code> <em>앞</em>으로 옮기면 감시의 의미가 어떻게 달라지나요?</span></summary>
+      <div class="sol"><p>제어 계산이 끝나지 않고 멈춰도 다음 루프의 박동이 없으므로 감지되는 것은 같지만, <span class="ans">"한 주기의 일을 끝냈다"가 아니라 "한 주기를 시작하려 한다"</span>는 뜻이 됩니다. 계산이 끝난 뒤에 박동을 주는 편이 실제로 일했다는 증거로 더 강합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 14-2</b><span><code>logger</code>가 <code>last = stop</code>을 링을 비우기 <em>전에</em> 읽는 이유는?</span></summary>
+      <div class="sol"><p>비운 뒤에 읽으면, 비우기를 마친 직후 RT 스레드가 하나 더 넣고 멈췄을 때 <span class="ans">마지막 기록을 잃을 수 있습니다</span>. 먼저 읽으면 "멈춤을 본 뒤 한 번 더 비운다"가 보장되어 유실 창이 크게 줄어듭니다. (엄밀히는 RT 스레드가 끝난 것을 확인한 뒤 비우는 것이 완전합니다.)</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 14-3</b><span>주기를 200µs로 줄였더니(<code>./rtctl 60 3 200</code>) 링 버퍼 유실이 생겼습니다. 계산으로 원인을 확인하고 고치세요.</span></summary>
+      <div class="sol"><p>5kHz × 50ms = 250개라 평소에는 충분하지만, 4096개는 이제 <span class="ans">0.82초</span>분입니다. SD 카드가 그보다 오래 멈추면 넘칩니다. <code>RING</code>을 16384로 늘리거나(3.3초), 10주기에 한 번만 기록합니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">이 책 전체의 정리</span>
+    <ul>
+      <li>실시간은 최악에 대한 약속이고, 약속은 측정과 분석으로만 할 수 있다.</li>
+      <li>길은 하나다: 타이머 → GIC → 커널 → 스케줄러 → 내 코드. 칸마다 상한을 묻는다.</li>
+      <li>우선순위로 비교할 수 없는 것을 없애고(RT 커널), 기다림을 없애고(내 코드), 손님을 없앤다(격리).</li>
+      <li>그래도 안 되면 밖으로 뺀다. 그것이 실패가 아니라 설계다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>동료가 "리눅스에서 1ms 제어가 되나요?"라고 묻는다. 5분 안에 근거를 대며 답해 보라.</li>
+      <li>이 제어기에서 가장 약한 고리는 무엇이고, 다음 일주일을 준다면 무엇을 하겠는가?</li>
+    </ul>
+  </div>
+
+  <div class="quiz" data-quiz="ch14"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch14" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

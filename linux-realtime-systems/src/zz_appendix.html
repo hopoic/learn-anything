@@ -1,0 +1,111 @@
+<!-- ============ APPENDIX ============ -->
+<section class="chapter col" id="glossary">
+  <div class="eyebrow">부록 A</div>
+  <h2>용어집</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>용어</th><th>뜻</th><th>장</th></tr></thead>
+    <tbody>
+      <tr><td>지연 / 지터 / 드리프트</td><td>예정 시각부터 시작까지 / 지연의 폭 / 주기마다 쌓이는 오차</td><td>1, 2</td></tr>
+      <tr><td>응답 시간 <var>R</var></td><td>예정 시각(또는 사건)부터 완료까지. 데드라인과 비교하는 값</td><td>1, 7</td></tr>
+      <tr><td>WCET (<var>C</var>)</td><td>최악 실행 시간. 방해 없이 코드만 돌 때의 최댓값</td><td>3</td></tr>
+      <tr><td>tick, HZ</td><td>스케줄러의 정기 점검과 그 빈도. 타이머 분해능과 무관</td><td>2</td></tr>
+      <tr><td>hrtimer</td><td>필요한 시각에 직접 알람을 거는 커널 타이머</td><td>2</td></tr>
+      <tr><td>clocksource / clockevent</td><td>읽는 카운터 / 거는 알람</td><td>2</td></tr>
+      <tr><td>CNTVCT_EL0, CNTV_CVAL_EL0</td><td>arm64 generic timer의 카운터 / 비교값 레지스터</td><td>2</td></tr>
+      <tr><td>정밀한 예외</td><td>경계 앞은 모두 실행, 뒤는 하나도 실행되지 않은 것처럼 보이는 예외</td><td>3</td></tr>
+      <tr><td>TLB, 페이지 폴트</td><td>주소 변환 캐시 / 매핑이 없어 커널로 떨어지는 접근</td><td>4</td></tr>
+      <tr><td>거짓 공유</td><td>다른 변수가 같은 캐시 라인에 있어 코어끼리 방해하는 것</td><td>4</td></tr>
+      <tr><td>TSO / 약한 순서</td><td>amd64 / arm64의 메모리 순서 모델</td><td>4</td></tr>
+      <tr><td>GIC, SPI, PPI, SGI</td><td>arm64 인터럽트 컨트롤러와 인터럽트 종류. 여기서 SPI는 버스가 아니다</td><td>5</td></tr>
+      <tr><td>hardirq / softirq / IRQ 스레드</td><td>핸들러의 세 자리. 스케줄러 밖 / 밖(RT에서는 안) / 안</td><td>5, 9</td></tr>
+      <tr><td>EL0~EL3</td><td>arm64 특권 단계. 앱, 커널, 하이퍼바이저, 보안 펌웨어</td><td>5, 6</td></tr>
+      <tr><td>SMI</td><td>amd64에서 BIOS가 커널 몰래 CPU를 가져가는 인터럽트</td><td>5, 12</td></tr>
+      <tr><td>vDSO</td><td>커널이 유저에 매핑해 둔 코드. 시각 읽기를 시스템 콜 없이</td><td>6</td></tr>
+      <tr><td>preempt_count</td><td>0이 아니면 태스크를 바꿀 수 없음을 뜻하는 숫자</td><td>6</td></tr>
+      <tr><td>RM / EDF</td><td>주기가 짧은 것 먼저 / 데드라인이 이른 것 먼저</td><td>7</td></tr>
+      <tr><td>RTA</td><td>응답 시간 분석. 끼어드는 횟수를 세어 최악 응답 시간을 구한다</td><td>7</td></tr>
+      <tr><td>RT throttling / fair server</td><td>RT 폭주로부터 일반 태스크를 지키는 장치 (6.11까지 / 6.12부터)</td><td>7</td></tr>
+      <tr><td>우선순위 역전, PI</td><td>낮은 태스크가 높은 태스크를 막는 것, 우선순위 상속</td><td>8</td></tr>
+      <tr><td>rtmutex</td><td>PI를 지원하는 커널 락. RT 커널에서 spinlock의 토대</td><td>8, 9</td></tr>
+      <tr><td>SPSC</td><td>생산자 하나, 소비자 하나인 무대기 큐</td><td>10</td></tr>
+      <tr><td>오버런</td><td>한 주기의 일이 다음 예정 시각을 넘긴 것</td><td>10</td></tr>
+      <tr><td>PSCI</td><td>arm64에서 코어를 켜고 끄고 재우는 펌웨어 인터페이스</td><td>11</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="chapter col" id="cheats">
+  <div class="eyebrow">부록 B</div>
+  <h2>명령어 치트시트</h2>
+  <h3>지금 내 시스템은 어떤 상태인가</h3>
+  <sh file="inspect.sh">
+uname -v                                                    # PREEMPT_RT / PREEMPT / PREEMPT_DYNAMIC
+cat /sys/kernel/realtime                                    # 1 on an RT kernel
+grep -E 'PREEMPT_RT|NO_HZ_FULL|RCU_NOCB|CONFIG_HZ=' /boot/config-$(uname -r)   # or: zcat /proc/config.gz
+cat /proc/cmdline                                           # what the kernel was really booted with
+cat /sys/devices/system/cpu/{isolated,nohz_full}            # did isolation take effect?
+cat /sys/devices/system/clocksource/clocksource0/current_clocksource   # arch_sys_counter or tsc
+ps -eLo pid,tid,cls,rtprio,psr,comm --sort=-rtprio | head -30          # every RT thread, highest first
+cat /proc/interrupts                                        # who interrupts which CPU
+lscpu -e                                                    # cores, clusters, caches
+  </sh>
+  <h3>스레드를 다루기</h3>
+  <sh file="threads.sh">
+sudo chrt -f 80 taskset -c 3 ./my_rt_app                    # start with FIFO 80 on CPU 3
+sudo chrt -f -p 85 <tid>                                    # change a running thread (IRQ threads too)
+taskset -cp 3 <tid>                                         # move it
+grep -E 'ctxt|Cpus_allowed_list' /proc/<pid>/task/<tid>/status   # voluntary / involuntary switches
+  </sh>
+  <h3>재고, 찾기</h3>
+  <sh file="find.sh">
+sudo cyclictest -m -p 90 -i 1000 -t 1 -a 3 -D 10m -h 400 -q
+sudo hwlatdetect --duration=10m --threshold=10
+sudo rtla timerlat hist -c 3 -P f:90 -a 50                  # stop and explain the first > 50 us
+sudo rtla osnoise top -c 3
+sudo perf stat -C 3 -e cache-misses,branch-misses,page-faults sleep 10
+stress-ng --cpu 0 --vm 2 --vm-bytes 60% --hdd 2 --iomix 2 --timeout 10m
+  </sh>
+  <h3>코드에 꼭 들어가는 네 줄</h3>
+  <c file="four_lines.c">
+mlockall(MCL_CURRENT | MCL_FUTURE);
+pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+pthread_mutexattr_setprotocol(&mattr, PTHREAD_PRIO_INHERIT);
+next += period; clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next_ts, NULL);
+  </c>
+</section>
+
+<section class="chapter col" id="refs">
+  <div class="eyebrow">부록 C</div>
+  <h2>더 공부할 자료</h2>
+  <h3>커널 공식 문서 — 이 책의 커널 설명은 6.18 소스와 아래 문서로 확인했습니다</h3>
+  <ul>
+    <li><a href="https://docs.kernel.org/core-api/real-time/index.html" target="_blank" rel="noopener">Real-time preemption</a>: PREEMPT_RT의 동작 원리와 일반 커널과의 차이 (9장)</li>
+    <li><a href="https://docs.kernel.org/locking/locktypes.html" target="_blank" rel="noopener">Lock types and their rules</a>: 어떤 락을 어디서 쓸 수 있나 (8, 9장)</li>
+    <li><a href="https://docs.kernel.org/scheduler/sched-deadline.html" target="_blank" rel="noopener">Deadline Task Scheduling</a> · <a href="https://docs.kernel.org/scheduler/sched-eevdf.html" target="_blank" rel="noopener">EEVDF Scheduler</a> (7장)</li>
+    <li><a href="https://docs.kernel.org/timers/no_hz.html" target="_blank" rel="noopener">NO_HZ: Reducing Scheduling-Clock Ticks</a> (2, 11장)</li>
+    <li><a href="https://docs.kernel.org/trace/timerlat-tracer.html" target="_blank" rel="noopener">Timerlat tracer</a> · <a href="https://docs.kernel.org/trace/osnoise-tracer.html" target="_blank" rel="noopener">OSNOISE Tracer</a> · <a href="https://docs.kernel.org/trace/hwlat_detector.html" target="_blank" rel="noopener">Hardware Latency Detector</a> (12장)</li>
+    <li><a href="https://man7.org/linux/man-pages/man7/sched.7.html" target="_blank" rel="noopener">sched(7)</a>: 유저스페이스에서 본 스케줄러의 모든 것</li>
+  </ul>
+  <h3>보드와 아키텍처</h3>
+  <ul>
+    <li><a href="https://docs.nvidia.com/jetson/archives/r39.2.2/DeveloperGuide/SD/Kernel/RealTimeKernel.html" target="_blank" rel="noopener">NVIDIA Jetson Linux r39.2.2 — Installing Real-Time Kernel</a>: 설치와 Thor 측정 예</li>
+    <li><a href="https://forums.raspberrypi.com/viewtopic.php?t=389335" target="_blank" rel="noopener">Raspberry Pi 포럼 — RT 커널 패키지 배포 공지</a></li>
+    <li><a href="https://ubuntu.com/realtime-kernel" target="_blank" rel="noopener">Real-time Ubuntu</a></li>
+    <li><a href="https://documentation-service.arm.com/static/64b18a3838511951cb79f3b6" target="_blank" rel="noopener">Arm Cortex-A78AE Software Optimization Guide</a> · <a href="https://en.wikichip.org/wiki/arm_holdings/microarchitectures/cortex-a76" target="_blank" rel="noopener">WikiChip: Cortex-A76</a> (3장)</li>
+    <li><a href="https://hc34.hotchips.org/assets/program/conference/day2/ADAS%20and%20Grace/HC2022.NVIDIA.Mike_Ditty.v6.pdf" target="_blank" rel="noopener">NVIDIA Orin System-on-Chip, Hot Chips 2022</a>: 캐시 계층 (4장)</li>
+  </ul>
+  <h3>논문과 사례</h3>
+  <ul>
+    <li><a href="https://arxiv.org/abs/2604.19275" target="_blank" rel="noopener">Giacomossi 외, Scheduling Analysis of UAV Flight Control Workloads on PREEMPT_RT Linux Using a Raspberry Pi 5 (2026)</a>: 9장의 9ms와 225µs</li>
+    <li><a href="https://www.cs.cornell.edu/courses/cs614/1999sp/papers/pathfinder2.html" target="_blank" rel="noopener">Glenn Reeves, What Really Happened on Mars (1997)</a>: 패스파인더 소프트웨어 책임자의 기록 (8장)</li>
+    <li><a href="https://lwn.net/Articles/991179/" target="_blank" rel="noopener">LWN 댓글에 인용된 SpaceX 소프트웨어 팀의 답변</a> · <a href="https://lwn.net/Articles/540368/" target="_blank" rel="noopener">ELC 2013: SpaceX lessons learned</a> (13장)</li>
+    <li>C. L. Liu, J. W. Layland, "Scheduling Algorithms for Multiprogramming in a Hard-Real-Time Environment", JACM 1973: RM과 EDF의 출발점 (7장)</li>
+    <li>M. Joseph, P. Pandya, "Finding Response Times in a Real-Time System", The Computer Journal 1986: RTA (7장)</li>
+  </ul>
+  <h3>같은 시리즈의 책</h3>
+  <ul>
+    <li><a href="https://hopoic.github.io/learn-anything/robotics-fundamentals/" target="_blank" rel="noopener">로봇공학 기초 교본</a>: 이 책의 1kHz 루프 안에 들어갈 제어기</li>
+    <li><a href="https://hopoic.github.io/learn-anything/cpp-for-c-developers/" target="_blank" rel="noopener">C 개발자를 위한 C++ 교본</a>: 10장의 숨은 할당을 이해하는 데</li>
+  </ul>
+  <p class="foot">예제 프로그램은 gcc 13으로 amd64와 arm64 양쪽에서 경고 없이 컴파일되는 것을 확인했습니다. 실행 결과는 amd64 가상 머신(Xeon 2.1GHz, 2코어, Linux 6.18)의 값이고, 9장의 드라이버는 Raspberry Pi RT 커널 설정으로 컴파일만 확인했습니다. 지터나 지연의 "어림" 값은 자릿수를 보기 위한 것이니, 설계에는 여러분의 보드에서 잰 값을 쓰세요.</p>
+</section>

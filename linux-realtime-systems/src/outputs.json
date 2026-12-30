@@ -1,0 +1,15 @@
+{
+ "jitter.c": "SCHED_OTHER  avg   105.8  p50    60.2  p99  1999.4  max  3973.5 us   late by > 1 period: 54\nSCHED_FIFO   avg    11.6  p50    10.2  p99    17.9  max    25.0 us   late by > 1 period: 0\n",
+ "clocks.c": "CLOCK_REALTIME           resolution        1 ns   read cost  28.9 ns\nCLOCK_MONOTONIC          resolution        1 ns   read cost  28.5 ns\nCLOCK_MONOTONIC_RAW      resolution        1 ns   read cost  28.9 ns\nCLOCK_MONOTONIC_COARSE   resolution  4000000 ns   read cost   5.2 ns\n",
+ "drift.c": "after 2000 periods of 1 ms:\n  relative sleep:  479.292 ms behind schedule\n  absolute sleep:    0.026 ms behind schedule\n",
+ "branch.c": "random order: 4.44 ns per element\nsorted order: 0.51 ns per element  (8.6x faster)\n",
+ "chase.c": "     16 KiB     1.8 ns per load\n     32 KiB     1.8 ns per load\n    256 KiB     5.7 ns per load\n   1024 KiB     7.3 ns per load\n   8192 KiB    35.8 ns per load\n  65536 KiB   135.1 ns per load\n 262144 KiB   140.1 ns per load\n",
+ "fault.c": "first touch                    avg    764 ns   worst  106829 ns   page faults 1050\nsecond touch                   avg     49 ns   worst   15031 ns   page faults 0\nfirst touch after mlockall     avg     62 ns   worst   39816 ns   page faults 0\n",
+ "falseshare.c": "same cache line:       32.0 ns per increment\nseparate cache lines:   6.2 ns per increment\n",
+ "message.c": "got 42\n",
+ "crossing.c": "clock_gettime via vDSO:        28 ns\nclock_gettime via syscall:    141 ns\npipe hand-off + switch:      1103 ns\n",
+ "rta.c": "motor    C=  0.2 T=  1.0  R=  0.30  D=  1.0  ok\nimu      C=  0.5 T=  2.0  R=  0.80  D=  2.0  ok\nplanner  C=  4.0 T= 20.0  R=  7.60  D= 20.0  ok\nlogger   C= 15.0 T= 50.0  R= 49.50  D= 50.0  ok\nU = 0.950, Liu-Layland bound for 4 tasks = 0.757\n",
+ "deadline.c": "reserved 2 ms / 10 ms, spun for 1.01 s, got 20.1% of a CPU\ntask 1 asks for 90%: admitted\ntask 2 asks for 90%: Device or resource busy\ntask 3 asks for 90%: Device or resource busy\n",
+ "inversion.c": "PTHREAD_PRIO_NONE:    H waited  105.1 ms\nPTHREAD_PRIO_INHERIT: H waited    5.0 ms\n",
+ "rtctl.c": "cycles 10015  overruns 0  log drops 0\nwake-up latency: avg 63.8  p99 <114  p99.9 <156  max 280.8 us\ncycle work max 13.6 us   page faults 1/0   involuntary switches 0\n"
+}

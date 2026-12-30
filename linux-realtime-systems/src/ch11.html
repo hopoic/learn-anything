@@ -1,0 +1,151 @@
+<!-- ============ CH11 ============ -->
+<section class="chapter col" id="ch11">
+  <div class="eyebrow">Part III · 내 코드와 시스템의 시간 — 11장</div>
+  <h2>CPU 격리와 시스템 튜닝</h2>
+  <p class="goal">이 장을 마치면: 부팅 파라미터 각각이 어떤 방해를 없애는지 설명하며 고를 수 있고, 전원 관리가 지연을 늘리는 원리를 알고 끌 수 있으며, Pi 5·Orin·amd64에 맞는 설정을 근거를 대며 만들 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>2장의 tick, 5장의 IRQ 친화도, 9장의 우선순위 지도.</p>
+
+  <h3>튜닝은 목록이 아니라 "누가 내 코어에 오는가"라는 질문이다</h3>
+  <p>인터넷의 튜닝 목록을 그대로 붙이면 무엇이 효과가 있었는지 모르게 됩니다. 순서를 거꾸로 하세요. RT 코어에 오는 손님을 적고, 손님마다 문을 닫습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>손님</th><th>왜 오나</th><th>문 닫는 법</th></tr></thead>
+    <tbody>
+      <tr><td>다른 태스크</td><td>스케줄러의 부하 분산</td><td><code>isolcpus=domain</code> 또는 cpuset <code>isolated</code></td></tr>
+      <tr><td>장치 인터럽트</td><td>IRQ 배정</td><td><code>irqaffinity=</code>, <code>isolcpus=managed_irq</code></td></tr>
+      <tr><td>스케줄러 tick</td><td>HZ마다 정기 점검</td><td><code>nohz_full=</code> (태스크가 하나일 때만)</td></tr>
+      <tr><td>RCU 콜백</td><td>이 코어에서 미룬 메모리 해제 등</td><td><code>rcu_nocbs=</code></td></tr>
+      <tr><td>커널 스레드, workqueue</td><td>아무 코어에서나 도는 일</td><td>workqueue <code>cpumask</code>, <code>kthread_cpus=</code>(우분투·NVIDIA 커널에만 있고 메인라인에는 없다)</td></tr>
+      <tr><td>전역 IPI</td><td>TLB 무효화, 정적 분기 패치 등</td><td>완전히는 못 막는다. 원인이 되는 작업을 하지 않기</td></tr>
+      <tr><td>절전에서 깨기</td><td>코어가 놀면 잠든다</td><td><code>cpu_dma_latency</code>, idle 상태 제한</td></tr>
+      <tr><td>주파수 변경</td><td>거버너</td><td><code>performance</code></td></tr>
+    </tbody>
+  </table></div>
+  <div class="bench" id="genBench">
+    <header><b>실습 벤치 11-A · 부팅 설정 생성기</b><span>BOOT CONFIG</span></header>
+    <div class="body">
+      <div class="ctls">
+        <div class="ctl"><label for="gnP">플랫폼</label><select id="gnP"><option value="pi">Raspberry Pi 5 · Pi OS (6.18)</option><option value="orin">Jetson Orin · JetPack 7.2 (6.8)</option><option value="amd">amd64 · 우분투 26.04 (7.0)</option></select></div>
+        <div class="ctl"><label for="gnW">RT 루프의 모양</label><select id="gnW"><option value="sleep">주기마다 자고 깨어난다 (1kHz 등)</option><option value="poll">쉬지 않고 돈다 (busy-poll)</option></select></div>
+        <div class="ctl"><label for="gnN">전체 코어 수</label><output id="oGnN"></output><input type="range" id="gnN" min="2" max="16" step="1" value="4"></div>
+        <div class="ctl"><label for="gnR">RT 전용 코어 수</label><output id="oGnR"></output><input type="range" id="gnR" min="1" max="4" step="1" value="1"></div>
+      </div>
+      <div class="tokc" id="gnWhere"></div>
+      <div class="gen" id="gnCmd"></div>
+      <div class="tokc">부팅 후 실행 (systemd 서비스로 등록)</div>
+      <div class="gen" id="gnRun"></div>
+      <div class="row"><button class="btn" type="button" id="gnCopy">모두 복사</button></div>
+      <div class="status y" id="gnNote" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <h3>nohz_full은 모든 RT 루프에 좋은 것이 아니다</h3>
+  <p><code>nohz_full</code> 코어에서는 실행할 태스크가 하나뿐일 때 tick이 멈춥니다. 대신 커널은 이 코어가 유저와 커널을 드나들 때마다 <strong>시각과 상태를 직접 기록</strong>해야 하므로 시스템 콜과 인터럽트가 조금씩 비싸집니다.</p>
+  <ul>
+    <li><strong>1kHz로 자고 깨는 루프</strong>: 매 주기 타이머 인터럽트와 시스템 콜이 어차피 있습니다. HZ=250의 tick을 없애 얻는 것은 작고, 드나드는 비용은 매번 냅니다. <strong>빼고 시작해서, 측정으로 이득이 확인되면 넣으세요.</strong></li>
+    <li><strong>쉬지 않고 도는 루프</strong>: 유저스페이스에서 나오지 않으므로 tick이 유일한 방해입니다. 이때 <code>nohz_full</code>이 빛납니다.</li>
+  </ul>
+  <p>그리고 이 옵션은 커널에 <code>CONFIG_NO_HZ_FULL</code>이 있어야 합니다. Pi OS의 커널 설정에는 꺼져 있습니다. 부팅 파라미터를 써도 <strong>에러 없이 무시됩니다.</strong> 적용 여부는 <code>cat /sys/devices/system/cpu/nohz_full</code>로 확인합니다.</p>
+
+  <h3>isolcpus의 후계자는 cpuset이다</h3>
+  <p><code>isolcpus</code>는 부팅 때 정하면 되돌릴 수 없고, 커널 문서는 이제 이것을 <strong>deprecated</strong>로 표시하고 cpuset을 권합니다. 그래도 고정된 임베디드 장비에서는 단순해서 여전히 널리 씁니다. 돌아가는 중에 바꾸고 싶다면 cgroup v2의 격리 파티션을 씁니다.</p>
+  <sh file="cpuset_isolate.sh">
+# Create an isolated partition owning CPU 3 at run time (cgroup v2).
+cd /sys/fs/cgroup
+echo +cpuset | sudo tee cgroup.subtree_control
+sudo mkdir -p rt
+echo 3        | sudo tee rt/cpuset.cpus
+echo isolated | sudo tee rt/cpuset.cpus.partition
+cat rt/cpuset.cpus.partition          # must print "isolated", not "isolated invalid (...)"
+echo $$ | sudo tee rt/cgroup.procs    # move this shell in, then start the RT program
+  </sh>
+  <p>격리의 뜻을 오해하기 쉽습니다. 격리된 코어에는 <strong>스케줄러가 알아서 태스크를 넣어 주지 않습니다.</strong> RT 스레드는 반드시 affinity로 직접 보내야 합니다. RT 코어 둘을 격리하고 스레드 둘을 "2,3"에 함께 두면, 부하 분산이 꺼져 있으므로 둘 다 한 코어에 몰릴 수 있습니다. 스레드마다 코어 하나씩 정하세요.</p>
+
+  <h3>가장 한가할 때 가장 늦는다: 전원 관리의 역설</h3>
+  <p>코어가 할 일이 없으면 잠듭니다. 깊이 잘수록 전력을 아끼고 깨는 데 오래 걸립니다. 그래서 <strong>부하가 없을 때 지연이 더 나쁜</strong> 이상한 결과가 나옵니다. 12장의 측정에서 이 책의 기계도 그랬습니다. 평균 지연이 부하 중 16µs, 한가할 때 40µs였습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>잠드는 방법</th><th>확인과 제한</th></tr></thead>
+    <tbody>
+      <tr><td>Pi 5</td><td><code>WFI</code>(클럭만 멈춤). Pi OS 커널에는 더 깊은 PSCI 절전이 빠져 있다</td><td>대개 손댈 것 없음</td></tr>
+      <tr><td>Orin</td><td><code>WFI</code>와 PSCI를 통한 전원 차단 상태</td><td><code>/sys/devices/system/cpu/cpu*/cpuidle/state*/</code>의 <code>name</code>, <code>latency</code>, <code>disable</code></td></tr>
+      <tr><td>amd64</td><td>C1부터 C6, C10까지. 깊으면 100µs를 넘는다</td><td>위와 같음, 또는 BIOS, <code>intel_idle.max_cstate=1</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>가장 깔끔한 방법은 10장에서 쓴 <code>/dev/cpu_dma_latency</code>입니다. 파일을 열고 0을 쓴 채 닫지 않으면, 그동안 커널이 깨는 데 오래 걸리는 상태를 쓰지 않습니다. 프로그램이 끝나면 저절로 풀립니다. 단, <strong>모든 코어</strong>에 적용되어 전력과 발열이 늘어납니다. 배터리로 도는 로봇이라면 RT 코어의 <code>disable</code> 파일만 건드리는 편이 낫습니다.</p>
+  <p>주파수도 같은 이야기입니다. Pi OS의 기본 거버너는 <code>ondemand</code>, 우분투는 <code>schedutil</code>입니다. 1ms마다 잠깐 일하는 RT 스레드는 "한가한 코어"로 보여 낮은 클럭에 머물기 쉽습니다. <code>performance</code>로 고정하세요. Orin은 <code>nvpmodel</code>로 전력 모드를 정한 뒤 <code>jetson_clocks</code>로 CPU, GPU, 메모리 클럭을 함께 고정합니다.</p>
+  <div class="call warn"><span class="lab">과열은 모든 설정을 무효로 만든다</span>
+    <p>방열이 모자라면 펌웨어가 클럭을 강제로 낮춥니다. 책상 위에서 통과한 시스템이 여름철 케이스 안에서 실패하는 흔한 이유입니다. Pi는 <code>vcgencmd get_throttled</code>(0x0이 정상), Orin은 <code>tegrastats</code>로 온도와 클럭을 시험 내내 기록하세요.</p>
+  </div>
+
+  <h3>코어를 격리해도 메모리는 나눠 쓴다</h3>
+  <p>RT 코어에 아무도 오지 않아도 다른 코어가 DRAM을 두드리면 내 캐시 미스가 느려집니다. 완전한 해법은 없고, 줄이는 방법은 있습니다.</p>
+  <ul>
+    <li>RT 작업 집합을 L2에 들어가게 한다. Pi 5는 512KB, Orin은 256KB입니다. 전용 캐시 안에 머물면 이웃의 영향을 받지 않습니다.</li>
+    <li>Orin에서는 RT 코어와 메모리를 많이 쓰는 코어를 다른 클러스터에 둔다. L3까지는 갈라집니다.</li>
+    <li>같은 일을 매 주기 하도록 해서 캐시를 따뜻하게 유지한다. 한가할 때도 계산 경로를 헛돌리는 기법을 cache warming이라고 합니다.</li>
+    <li>GPU와 카메라의 부하는 최악 조건으로 시험에 꼭 포함한다.</li>
+  </ul>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 문을 하나씩 닫으면</span>
+    <p>RT 코어의 방해를 재니 한 주기(1ms) 안에 최악으로 이만큼 겹칠 수 있었습니다. 장치 IRQ 3개 × 8µs, tick 1번 3µs, RCU 콜백 25µs, 커널 스레드 15µs, 절전에서 깨기 60µs, IPI 2µs.</p>
+    <ol>
+      <li>모두 겹치면 24 + 3 + 25 + 15 + 60 + 2 = <strong>129µs</strong>.</li>
+      <li>절전 제한 하나로 −60 → <strong>69µs</strong>. 가장 싸고 가장 크다.</li>
+      <li>IRQ 친화도로 −24 → <strong>45µs</strong>.</li>
+      <li><code>rcu_nocbs</code>로 −25, 커널 스레드 이동으로 −15 → <strong>5µs</strong>.</li>
+      <li><code>nohz_full</code>로 −3 → <strong>2µs</strong>. 마지막 단계의 이득이 가장 작고, 이 숫자를 보면 순서를 어떻게 정할지 알 수 있습니다.</li>
+    </ol>
+  </div>
+  <p>큰 것부터 닫고, 하나 닫을 때마다 다시 재세요. 5번처럼 효과가 작은 설정은 넣지 않는 것도 좋은 결정입니다. 설정은 모두 유지 보수 비용입니다.</p>
+
+  <h3>플랫폼별 정리</h3>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>Pi 5 (Pi OS)</th><th>Orin (JetPack 7.2)</th><th>amd64 (우분투 26.04)</th></tr></thead>
+    <tbody>
+      <tr><td>커널 / HZ</td><td>6.18 / 250</td><td>6.8 / 직접 확인</td><td>7.0 / 1000</td></tr>
+      <tr><td><code>NO_HZ_FULL</code></td><td>꺼짐</td><td>직접 확인</td><td>켜짐</td></tr>
+      <tr><td><code>RCU_NOCB_CPU</code></td><td>꺼짐</td><td>직접 확인</td><td>켜짐</td></tr>
+      <tr><td>부팅 파라미터</td><td><code>/boot/firmware/cmdline.txt</code> (한 줄)</td><td><code>extlinux.conf</code>의 <code>APPEND</code></td><td><code>/etc/default/grub</code></td></tr>
+      <tr><td>특별히 볼 것</td><td>전원·발열 스로틀, 기본 커널은 16KB 페이지</td><td><code>efi=runtime</code> 제거, RT throttling, 클러스터 배치, GPU 부하</td><td>SMI, C-state, 하이퍼스레딩, <code>tsc</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>Orin에서 "직접 확인"이라고 쓴 것은 배포 커널의 설정을 제가 확인하지 못했기 때문입니다. <code>zcat /proc/config.gz | grep -E 'NO_HZ_FULL|RCU_NOCB|CONFIG_HZ='</code>로 1초면 알 수 있습니다.</p>
+  <div class="call amd"><span class="lab">amd64에서는: 하이퍼스레딩</span>
+    <p>논리 코어 둘이 실행 장치와 L1, L2를 나눠 씁니다. RT 코어의 형제에서 무거운 일이 돌면 실행 시간이 크게 늘어납니다. BIOS에서 끄거나 <code>nosmt</code>를 쓰고, 켜 둔다면 <strong>형제 코어도 함께 격리</strong>하세요. 짝은 <code>/sys/devices/system/cpu/cpu3/topology/thread_siblings_list</code>에 있습니다. Pi 5와 Orin의 코어에는 하이퍼스레딩이 없습니다.</p>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 11-1</b><span>Pi 5에 <code>nohz_full=3 rcu_nocbs=3</code>을 넣고 부팅했는데 코어 3의 <code>arch_timer</code> 인터럽트가 줄지 않습니다. 왜인가요? 어떻게 해야 하나요?</span></summary>
+      <div class="sol"><p>Pi OS 커널은 <span class="ans"><code>CONFIG_NO_HZ_FULL</code>과 <code>CONFIG_RCU_NOCB_CPU</code>가 꺼져 있어</span> 파라미터가 무시됩니다. 정말 필요하면 <code>bcm2711_rt_defconfig</code>에서 켜서 직접 빌드합니다. 1kHz 수면 루프라면 없이 지내는 편이 낫습니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 11-2</b><span><code>isolcpus=2,3</code>을 하고 RT 스레드 두 개에 affinity 마스크 {2, 3}을 줬더니 둘 다 코어 2에서 돕니다. 왜인가요?</span></summary>
+      <div class="sol"><p>격리된 코어는 <span class="ans">부하 분산 대상이 아니므로</span> 처음 놓인 곳에서 움직이지 않을 수 있습니다. 스레드 A는 {2}, B는 {3}으로 각각 지정합니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 11-3</b><span>같은 보드에서 <code>cyclictest</code> 최댓값이 한가할 때 180µs, <code>stress-ng --cpu</code>를 돌리면 60µs로 <em>좋아졌습니다</em>. 설명하고 확인 방법을 쓰세요.</span></summary>
+      <div class="sol"><p><span class="ans">절전 상태에서 깨는 시간</span>입니다. 부하가 있으면 코어가 잠들 틈이 없습니다. <code>cpu_dma_latency</code>를 0으로 잡고(cyclictest는 기본으로 잡습니다. <code>--laptop</code>이면 안 잡음) 다시 재거나, <code>cpuidle/state*/usage</code>의 증가를 봅니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 11-4</b><span>Orin NX(8코어)에서 RT 루프 두 개, 비전 전처리(메모리 많이 씀), ROS 2 노드들을 배치하세요.</span></summary>
+      <div class="sol"><p>한 예: 클러스터 1(코어 4~7)에 <span class="ans">RT 루프를 코어 6, 7에 하나씩</span>, 4, 5에는 가벼운 일반 작업. 클러스터 0(코어 0~3)에 <span class="ans">비전 전처리, ROS 2, 모든 IRQ</span>. L3를 비전과 나누지 않는 것이 핵심입니다. 코어 번호와 클러스터의 실제 대응은 <code>lscpu -e</code>나 캐시의 <code>shared_cpu_list</code>로 확인하세요.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>손님 목록 → 큰 것부터 문 닫기 → 닫을 때마다 측정.</li>
+      <li>한가할 때 늦으면 절전, 바쁠 때 늦으면 락·IRQ·메모리.</li>
+      <li><code>nohz_full</code>은 busy-poll에는 좋고, 자고 깨는 루프에는 이득이 작다. 커널 옵션이 없으면 조용히 무시된다.</li>
+      <li>격리된 코어에는 스레드를 하나씩 직접 고정한다.</li>
+      <li>L3와 DRAM은 격리되지 않는다. RT 데이터를 L2 안에.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>RT 코어에 올 수 있는 손님 여덟을 대고, 각각의 문을 말하라.</li>
+      <li>한가한 시스템이 바쁜 시스템보다 늦게 반응하는 이유는?</li>
+      <li>인터넷에서 찾은 튜닝 한 줄이 내 보드에 적용됐는지 어떻게 확인하나?</li>
+    </ul>
+  </div>
+  <p>"닫을 때마다 측정"이라고 여러 번 말했습니다. 이제 그 측정을 제대로 하는 법을 배웁니다.</p>
+
+  <div class="quiz" data-quiz="ch11"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch11" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

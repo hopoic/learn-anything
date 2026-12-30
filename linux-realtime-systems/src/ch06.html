@@ -1,0 +1,155 @@
+<!-- ============ CH6 ============ -->
+<section class="chapter col" id="ch6">
+  <div class="eyebrow">Part II · 커널의 시간 — 6장</div>
+  <h2>커널과 유저스페이스의 경계</h2>
+  <p class="goal">이 장을 마치면: 타이머 만료부터 유저 코드 첫 명령어까지의 모든 단계를 순서대로 말할 수 있고, 시스템 콜과 문맥 전환의 비용을 구분할 수 있으며, 커널의 선점 모델이 지연에 주는 영향을 설명할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>5장의 인터럽트 진입.</p>
+
+  <h3>경계는 CPU의 특권 단계이고, 넘는 데는 값이 있다</h3>
+  <p>유저 코드는 EL0에서, 커널은 EL1에서 돕니다. EL0에서는 인터럽트를 끌 수도, 페이지 테이블을 바꿀 수도, 다른 프로세스의 메모리를 볼 수도 없습니다. 커널의 도움이 필요하면 <code>svc #0</code> 명령어로 스스로 예외를 일으켜 넘어갑니다. 인터럽트와 같은 문을, 다른 이유로 통과하는 것입니다.</p>
+  <div class="tabs" data-arch>
+    <div role="tablist" aria-label="아키텍처 선택"><button role="tab" type="button" aria-selected="true" data-a="arm">arm64</button><button role="tab" type="button" aria-selected="false" data-a="x86">amd64</button></div>
+    <div class="panel" data-p="arm">
+      <asm file="syscall_arm64.s">
+mov  x8, #115            // __NR_clock_nanosleep
+svc  #0                  // EL0 -> EL1: saves PC in ELR_EL1, PSTATE in SPSR_EL1, masks IRQs
+                         // vectors + 0x400 -> save x0-x30, sp, elr, spsr into struct pt_regs
+                         // ... handler runs, result in x0 ...
+                         // restore registers, then: eret
+      </asm>
+    </div>
+    <div class="panel" data-p="x86" hidden>
+      <asm file="syscall_amd64.s">
+mov  eax, 230            // __NR_clock_nanosleep
+syscall                  // ring 3 -> ring 0: RIP saved in RCX, RFLAGS in R11
+                         // entry_SYSCALL_64: swapgs, switch stack, push struct pt_regs
+                         // ... handler runs, result in rax ...
+                         // restore registers, then: sysret / iret
+      </asm>
+    </div>
+  </div>
+  <p>넘을 때마다 레지스터 30여 개를 메모리에 저장하고 되돌립니다. 여기에 보안 완화책(투기 실행 공격을 막는 코드)이 붙습니다. 비용을 재 봅시다.</p>
+  <c file="crossing.c" src="../code/crossing.c" check></c>
+  <div class="tbl"><table>
+    <thead><tr><th>하는 일</th><th>이 기계에서</th><th>무엇을 하나</th></tr></thead>
+    <tbody>
+      <tr><td>vDSO 호출</td><td>28ns</td><td>커널에 들어가지 않는다. 커널이 공유해 둔 페이지의 변환 계수와 카운터만 읽는다</td></tr>
+      <tr><td>시스템 콜</td><td>141ns</td><td>EL0 → EL1 → EL0. 스레드는 그대로다</td></tr>
+      <tr><td>깨우기 + 문맥 전환</td><td>1,103ns</td><td>시스템 콜 + 스케줄러 + <strong>다른 스레드로 교체</strong></td></tr>
+    </tbody>
+  </table></div>
+  <p>세 줄은 한 자리씩 차이 납니다. 결론은 "시스템 콜은 비싸니 쓰지 말라"가 아닙니다. 1ms 주기에서 시스템 콜 열 번은 1.4µs, 0.14%입니다. 진짜 문제는 <strong>들어간 다음에 커널이 무엇을 하느냐</strong>입니다. <code>clock_gettime</code>은 끝이 정해져 있고, <code>write()</code>는 디스크를 기다릴 수 있습니다.</p>
+
+  <h3>문맥 전환에서 바뀌는 것과 바뀌지 않는 것</h3>
+  <p>스레드 A에서 B로 바꾸는 일은 세 층입니다.</p>
+  <ol class="steps">
+    <li><strong>커널 레지스터</strong>: 함수 호출 규약상 보존해야 하는 <code>x19</code>~<code>x29</code>, <code>sp</code>, <code>lr</code>만 바꿉니다. 나머지는 이미 커널 스택에 저장돼 있습니다. 수십 클럭입니다.</li>
+    <li><strong>FP/SIMD 레지스터</strong>: 128비트짜리 32개, 512바이트. 제어 코드가 실수 연산을 하면 이것도 저장하고 되돌립니다.</li>
+    <li><strong>주소 공간</strong>: 다른 프로세스면 페이지 테이블 레지스터(<code>TTBR0_EL1</code>)를 바꿉니다. arm64는 ASID라는 꼬리표로 TLB 항목을 구분하므로 통째로 비우지는 않습니다. 같은 프로세스의 스레드끼리는 이 단계가 없습니다.</li>
+  </ol>
+  <p>눈에 안 보이는 네 번째 비용이 제일 큽니다. B의 데이터는 <strong>캐시에 없습니다</strong>. 4장의 "차가운 캐시" 계산이 여기에 붙습니다. 그래서 "문맥 전환 1µs"라는 숫자는 직접 비용일 뿐입니다.</p>
+
+  <h3>타이머 만료부터 내 첫 명령어까지, 실제 기록으로 걷기</h3>
+  <p><code>clock_nanosleep</code>으로 자던 RT 스레드가 깨어나는 과정을 커널 추적(ftrace)으로 찍었습니다. CPU 부하 프로그램 <code>stress-ng</code>가 돌고 있던 코어에서 우선순위 90의 <code>cyclictest</code>가 깨어나는 장면입니다.</p>
+  <txt file="trace (amd64 VM, Linux 6.18) — 읽기 쉽게 열을 줄임">
+                 irqs-off / need-resched / hardirq
+stress-ng  [001] d.h..  366.015329: local_timer_entry: vector=236
+stress-ng  [001] d.h..  366.015329: hrtimer_expire_entry: function=hrtimer_wakeup now=365989135643
+stress-ng  [001] d.h2.  366.015330: sched_waking: comm=cyclictest pid=22872 prio=9 target_cpu=001
+stress-ng  [001] dNh..  366.015330: local_timer_exit: vector=236
+stress-ng  [001] d..2.  366.015331: sched_switch: prev=stress-ng prev_state=R ==> next=cyclictest next_prio=9
+cyclictest [001] .....  366.015331: sys_clock_nanosleep -> 0x0
+  </txt>
+  <p>이 알람이 걸려 있던 시각은 <code>365989126924</code>였습니다. 핸들러가 읽은 시각은 <code>365989135643</code>이므로, <strong>알람부터 핸들러까지 8.7µs, 핸들러부터 유저 복귀까지 약 2µs</strong>입니다. 가상 머신이라 앞부분(하이퍼바이저를 거치는 시간)이 깁니다. 실제 보드에서는 이 비율이 다르게 나옵니다. 네 번째 줄의 <code>N</code>이 이 장의 주인공인 <strong>need-resched</strong> 표시입니다.</p>
+  <div class="bench" id="wakeBench">
+    <header><b>실습 벤치 6-A · 깨어나는 길 12걸음</b><span>WAKE-UP PATH</span></header>
+    <div class="body">
+      <div class="seg" id="wkA" role="group" aria-label="아키텍처"><button type="button" data-v="arm" aria-pressed="true">arm64 (Pi 5 · Orin)</button><button type="button" data-v="x86" aria-pressed="false">amd64</button></div>
+      <ol class="steps2" id="wkList"></ol>
+      <div class="status g" id="wkNote" aria-live="polite"></div>
+      <div class="row" style="margin-top:10px"><button class="btn" type="button" id="wkPrev">이전</button><button class="btn pri" type="button" id="wkNext">다음 걸음</button><button class="btn" type="button" id="wkReset">처음으로</button></div>
+    </div>
+  </div>
+  <p>12걸음마다 "여기서 최악으로 얼마나 늦어질 수 있나"를 말할 수 있으면 이 책의 절반을 익힌 것입니다. 걸음마다 표시된 장 번호가 답이 있는 곳입니다.</p>
+
+  <h3>"깨웠다"와 "돈다" 사이에는 선점이라는 문이 있다</h3>
+  <p>핸들러가 내 스레드를 깨우면 커널은 현재 태스크에 <code>TIF_NEED_RESCHED</code> 깃발만 세웁니다. 실제로 바꾸는 것은 <strong>선점이 허용되는 지점</strong>에 도착했을 때입니다. 인터럽트가 유저 코드 위에서 났다면 돌아가는 길에 바로 바뀝니다. 커널 코드 위에서 났다면 그 커널의 <strong>선점 모델</strong>이 결정합니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>모델</th><th>커널 코드 실행 중에 바꿀 수 있나</th><th>최악 지연의 상한</th></tr></thead>
+    <tbody>
+      <tr><td><code>PREEMPT_NONE</code></td><td>아니오. 시스템 콜이 끝나거나 스스로 양보할 때까지</td><td>가장 긴 시스템 콜</td></tr>
+      <tr><td><code>PREEMPT_VOLUNTARY</code></td><td>미리 심어 둔 지점(<code>might_sleep</code> 등)에서만</td><td>지점 사이의 가장 긴 간격</td></tr>
+      <tr><td><code>PREEMPT_LAZY</code></td><td>RT 태스크에게는 즉시, 일반 태스크끼리는 tick까지 미룸</td><td>선점 금지 구간</td></tr>
+      <tr><td><code>PREEMPT</code> (full)</td><td>예. <code>preempt_count</code>가 0이면 언제든</td><td><strong>선점 금지 구간</strong> (spinlock, softirq)</td></tr>
+      <tr><td><code>PREEMPT_RT</code></td><td>예. 게다가 spinlock과 softirq 안에서도</td><td>raw spinlock과 인터럽트 금지 구간</td></tr>
+    </tbody>
+  </table></div>
+  <p><code>preempt_count</code>는 태스크마다 있는 숫자 하나입니다. spinlock을 잡으면 1 늘고, softirq와 hardirq에 들어가면 각자의 자리가 늘어납니다. <strong>0이 아니면 바꿀 수 없습니다.</strong> 위 추적의 <code>d.h2.</code>에서 숫자 <code>2</code>가 바로 이 값입니다.</p>
+  <p>지금 커널의 모델은 <code>uname -v</code>로 짐작할 수 있습니다. <code>PREEMPT_RT</code>, <code>PREEMPT</code>, <code>PREEMPT_DYNAMIC</code>(부팅 때 <code>preempt=full</code> 등으로 고름)이 찍힙니다. Pi OS의 기본 커널은 <code>PREEMPT</code>, Orin의 기본 커널은 voluntary 선점, 우분투 26.04의 7.0 커널은 full과 lazy 중에서 고릅니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 선점 모델이 바꾸는 최악</span>
+    <p>어떤 커널에서 가장 긴 시스템 콜이 3ms, 그 안에서 spinlock을 쥔 가장 긴 구간이 150µs, 인터럽트를 끈 가장 긴 구간이 20µs, 스케줄러와 문맥 전환이 3µs라고 합시다. RT 스레드가 깨워진 뒤 돌기까지의 최악은?</p>
+    <ol>
+      <li><code>PREEMPT_NONE</code>: 시스템 콜이 막 시작됐다면 3000 + 3 = <strong>3.0ms</strong>.</li>
+      <li><code>PREEMPT</code>(full): spinlock 구간만 기다립니다. 150 + 3 = <strong>153µs</strong>.</li>
+      <li><code>PREEMPT_RT</code>: spinlock을 쥔 태스크도 밀어냅니다. 인터럽트 금지 구간만 남아 20 + 3 = <strong>23µs</strong>.</li>
+      <li>같은 하드웨어, 같은 코드인데 상한이 <strong>130배</strong> 달라졌습니다. 평균은 세 경우 모두 비슷합니다.</li>
+    </ol>
+  </div>
+
+  <h3>유저스페이스에서 커널을 덜 부르는 법</h3>
+  <p>경계를 넘는 값보다 커널 안에서 만나는 불확실성이 문제이므로, RT 루프의 한 주기 안에서 넘는 횟수와 종류를 정해 둡니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>부르고 싶은 것</th><th>RT 경로에서</th><th>대신</th></tr></thead>
+    <tbody>
+      <tr><td>시각 읽기</td><td>괜찮음 (vDSO)</td><td>—</td></tr>
+      <tr><td>다음 주기까지 자기</td><td>괜찮음. 어차피 필요</td><td><code>clock_nanosleep</code> 또는 장치 이벤트 대기</td></tr>
+      <tr><td>SPI, I2C, CAN 전송</td><td>필요하지만 드라이버를 확인해야 함</td><td>버스 전송 시간 자체가 예산에 들어간다</td></tr>
+      <tr><td>파일 쓰기, <code>printf</code></td><td>안 됨. 상한이 없다</td><td>링 버퍼에 넣고 일반 스레드가 쓴다</td></tr>
+      <tr><td>메모리 할당</td><td>안 됨</td><td>시작할 때 전부 할당</td></tr>
+      <tr><td>장치 레지스터 읽기·쓰기</td><td>—</td><td>UIO나 <code>mmap</code>으로 유저에서 직접. 커널을 아예 거치지 않는다</td></tr>
+    </tbody>
+  </table></div>
+  <div class="call sys"><span class="lab">임베디드 엔지니어의 눈으로</span>
+    <p>부트로더나 베어메탈에서는 인터럽트가 오면 곧 내 코드였습니다. 리눅스에서는 그 사이에 "누구를 돌릴까"를 정하는 재판관이 있습니다. 재판이 짧고 결과가 예측 가능하게 만드는 것이 PREEMPT_RT와 우선순위 설계의 목표입니다. 재판 자체가 부담이라면 <strong>전용 코어에서 쉬지 않고 도는(busy-poll) 루프</strong>가 답이고, 그것이 11장의 <code>nohz_full</code>입니다.</p>
+  </div>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>시스템 콜 횟수만 줄이면 된다고 생각한다.</strong> <code>write()</code> 한 번이 <code>clock_gettime()</code> 만 번보다 위험합니다. 비용의 평균이 아니라 상한을 보세요.</li>
+      <li><strong>strace나 gdb를 붙인 채 지연을 잰다.</strong> 시스템 콜마다 다른 프로세스로 두 번씩 전환됩니다.</li>
+      <li><strong>가상 머신이나 컨테이너에서 잰 값을 믿는다.</strong> 컨테이너는 같은 커널이라 괜찮지만, 가상 머신은 타이머와 인터럽트마다 하이퍼바이저를 거칩니다. 이 책의 출력도 그렇습니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 6-1</b><span>한 주기에 <code>clock_gettime</code> 6번(vDSO), 다른 시스템 콜 4번, 깨어남 1번이 있습니다. 위 표의 값으로 직접 비용을 어림하고, 1kHz에서 차지하는 비율을 구하세요.</span></summary>
+      <div class="sol"><p>6 × 28 + 4 × 141 + 1103 = 168 + 564 + 1103 = <span class="ans">1.84µs, 약 0.18%</span>. 직접 비용은 1kHz에서 거의 무시할 수 있습니다. 50kHz 루프(20µs)라면 9%가 되어 이야기가 달라집니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 6-2</b><span>추적의 플래그 <code>dNh2.</code>를 한 글자씩 읽으세요.</span></summary>
+      <div class="sol"><p><code>d</code> 인터럽트 꺼짐, <code>N</code> 재스케줄 필요, <code>h</code> hardirq 안, <code>2</code> preempt_count가 2(선점 금지), <code>.</code> 이주 금지 아님. <span class="ans">"바꿔야 하는 건 알지만 지금은 못 바꾼다"</span>는 상태입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 6-3</b><span>인터럽트가 RT 스레드를 깨운 순간, 그 코어는 일반 프로세스의 <code>read()</code> 안에서 1ms짜리 복사를 하던 중이었습니다(락 없음). 선점 모델별로 RT 스레드는 언제 도나요?</span></summary>
+      <div class="sol"><p>NONE: 복사가 끝나고 유저로 돌아갈 때(<span class="ans">최대 1ms</span>). VOLUNTARY: 다음 양보 지점까지. LAZY, full, RT: 인터럽트에서 나가는 길에 <span class="ans">즉시</span>. 락이 없으므로 <code>preempt_count</code>가 0이고, 깨어난 것이 RT 태스크라서 lazy도 미루지 않습니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>vDSO 수십 ns &lt; 시스템 콜 수백 ns &lt; 문맥 전환 수 µs(+차가운 캐시).</li>
+      <li>깨우기는 깃발(<code>NEED_RESCHED</code>)만 세운다. 바꾸는 것은 <code>preempt_count</code> = 0인 지점에서.</li>
+      <li>선점 모델이 정하는 것은 평균이 아니라 최악의 상한이다.</li>
+      <li>경계를 넘는 횟수보다, 넘은 뒤 기다릴 수 있는 일을 하는지가 중요하다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>타이머 만료부터 유저 코드의 첫 명령어까지를 종이에 그려 보라. 몇 걸음까지 채울 수 있나?</li>
+      <li><code>clock_gettime</code>은 시스템 콜인데 왜 28ns밖에 안 걸리나?</li>
+      <li>PREEMPT(full)에서도 남는 최악 지연은 무엇이 정하나?</li>
+    </ul>
+  </div>
+  <p>바꿀 수 있는 지점에 왔습니다. 이제 "누구로 바꿀까"를 정하는 규칙이 필요합니다. 다음 장은 스케줄러입니다.</p>
+
+  <div class="quiz" data-quiz="ch6"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch6" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

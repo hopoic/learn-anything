@@ -1,0 +1,158 @@
+<!-- ============ CH9 ============ -->
+<section class="chapter col" id="ch9">
+  <div class="eyebrow">Part II · 커널의 시간 — 9장</div>
+  <h2>PREEMPT_RT가 바꾸는 것</h2>
+  <p class="goal">이 장을 마치면: PREEMPT_RT가 커널의 어떤 부분을 어떻게 바꾸는지 설명할 수 있고, 드라이버 코드를 보고 RT 커널에서 안전한지 판정할 수 있으며, RT 커널에서도 남는 지연이 어디서 오는지 말할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>5장의 softirq, 6장의 선점 모델, 8장의 우선순위 상속.</p>
+
+  <h3>한 문장으로: 스케줄러 밖의 일을 전부 스케줄러 안으로 들인다</h3>
+  <p>지금까지 RT 스레드를 막는 것들을 모았습니다. 다른 핸들러, softirq, spinlock을 쥔 구간. 공통점은 <strong>우선순위로 이길 수 없다</strong>는 것입니다. 스케줄러의 관할 밖에서 일어나기 때문입니다. PREEMPT_RT의 전략은 이것들을 스레드나 잠들 수 있는 락으로 바꿔, <em>우선순위 하나로 모든 것을 비교할 수 있게</em> 만드는 것입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>무엇</th><th>일반 커널</th><th>PREEMPT_RT</th></tr></thead>
+    <tbody>
+      <tr><td>장치 인터럽트 핸들러</td><td>hardirq에서 바로 실행</td><td><code>irq/NN-이름</code> 스레드, FIFO 50</td></tr>
+      <tr><td>softirq</td><td>hardirq가 끝나는 길에. 선점 불가</td><td>일으킨 스레드 안에서. 선점 가능</td></tr>
+      <tr><td><code>spinlock_t</code>, <code>rwlock_t</code></td><td>돌면서 기다림, 선점 금지</td><td>rtmutex 기반. 자면서 기다림, <strong>우선순위 상속</strong></td></tr>
+      <tr><td><code>raw_spinlock_t</code></td><td>돌면서 기다림</td><td>그대로. 진짜로 필요한 곳에만</td></tr>
+      <tr><td><code>local_irq_disable()</code></td><td>인터럽트 끔</td><td>그대로 끔. 그래서 줄여야 할 대상</td></tr>
+      <tr><td><code>spin_lock_irqsave()</code></td><td>인터럽트 끔</td><td>인터럽트를 <strong>끄지 않는다</strong></td></tr>
+      <tr><td>hrtimer 콜백</td><td>hardirq</td><td>기본은 <code>ktimers</code> 스레드(FIFO 1). 표시한 것만 hardirq</td></tr>
+      <tr><td>RCU 콜백</td><td>softirq</td><td>스레드</td></tr>
+    </tbody>
+  </table></div>
+  <p>20년 가까이 외부 패치로 관리되던 이 기능은 <strong>6.12부터 메인라인 커널의 설정 하나</strong>(<code>CONFIG_PREEMPT_RT</code>)가 되었습니다. arm64, x86, RISC-V가 지원하고 이후 다른 아키텍처도 추가되었습니다. 켜져 있는지는 두 가지로 확인합니다.</p>
+  <sh file="is_it_rt.sh">
+uname -v                   # contains PREEMPT_RT
+cat /sys/kernel/realtime   # prints 1 (the file does not exist on other kernels)
+  </sh>
+  <figure class="fig">
+    <svg viewBox="0 0 640 260" role="img" aria-label="일반 커널에서는 hardirq, softirq, spinlock 구간이 모두 RT 스레드보다 위에 있고, RT 커널에서는 짧은 hardirq와 raw spinlock만 위에 남는다">
+      <text class="sv-t" x="160" y="22" text-anchor="middle" style="font-weight:600">일반 커널</text><text class="sv-t" x="480" y="22" text-anchor="middle" style="font-weight:600">PREEMPT_RT</text>
+      <rect class="sv-sf" x="20" y="34" width="280" height="30" rx="4"/><text class="sv-t" x="160" y="54" text-anchor="middle">hardirq (핸들러 전체)</text>
+      <rect class="sv-sf" x="20" y="68" width="280" height="30" rx="4"/><text class="sv-t" x="160" y="88" text-anchor="middle">softirq (네트워크, 블록, 타이머)</text>
+      <rect class="sv-sf" x="20" y="102" width="280" height="30" rx="4"/><text class="sv-t" x="160" y="122" text-anchor="middle">spinlock을 쥔 모든 구간</text>
+      <rect class="sv-core" x="20" y="142" width="280" height="30" rx="4"/><text class="sv-core-t" x="160" y="162" text-anchor="middle">내 RT 스레드 (FIFO 80)</text>
+      <rect class="sv-r1" x="20" y="182" width="280" height="30" rx="4"/><text class="sv-t" x="160" y="202" text-anchor="middle">일반 태스크</text>
+      <rect class="sv-sf" x="340" y="34" width="280" height="30" rx="4"/><text class="sv-t" x="480" y="54" text-anchor="middle">짧은 hardirq · raw spinlock</text>
+      <rect class="sv-core" x="340" y="68" width="280" height="30" rx="4"/><text class="sv-core-t" x="480" y="88" text-anchor="middle">내 RT 스레드 (FIFO 80)</text>
+      <rect class="sv-r3" x="340" y="102" width="280" height="30" rx="4"/><text class="sv-t" x="480" y="122" text-anchor="middle">irq/ 스레드 (FIFO 50) + 그 안의 softirq</text>
+      <rect class="sv-r3" x="340" y="142" width="280" height="30" rx="4"/><text class="sv-t" x="480" y="162" text-anchor="middle">ktimers (FIFO 1)</text>
+      <rect class="sv-r1" x="340" y="182" width="280" height="30" rx="4"/><text class="sv-t" x="480" y="202" text-anchor="middle">일반 태스크 (spinlock을 쥐어도 밀려난다)</text>
+      <text class="sv-t" x="320" y="244" text-anchor="middle">위에 있는 것이 아래를 막는다. RT 커널에서는 내 스레드 위에 남는 것이 거의 없다.</text>
+    </svg>
+    <figcaption>그림 9-1. PREEMPT_RT는 빠르게 만드는 것이 아니라 <em>순서를 바꾼다</em>.</figcaption>
+  </figure>
+
+  <h3>spinlock이 잠든다는 말의 뜻</h3>
+  <p>RT 커널에서 <code>spin_lock()</code>을 잡지 못하면 돌지 않고 <strong>잡니다</strong>. 자면서 락 주인에게 우선순위를 빌려줍니다(8장). 락을 쥔 동안에도 선점될 수 있습니다. 대신 다른 코어로 옮겨 가는 것은 금지해서(<code>migrate_disable</code>), 코어별 변수를 가리키던 포인터가 계속 유효하게 합니다.</p>
+  <p>여기서 드라이버 작성자를 괴롭히는 규칙이 나옵니다. <strong>진짜 hardirq나 <code>raw_spinlock</code>을 쥔 구간에서는 <code>spin_lock()</code>을 부를 수 없습니다.</strong> 잠들 수 없는 곳에서 잠드는 락이기 때문입니다. 일반 커널에서는 멀쩡하던 코드가 RT 커널에서 <code>BUG: sleeping function called from invalid context</code>를 냅니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>지금 있는 곳 (RT 커널)</th><th><code>raw_spin_lock</code></th><th><code>spin_lock</code></th><th><code>mutex_lock</code></th><th><code>kmalloc</code></th></tr></thead>
+    <tbody>
+      <tr><td>hardirq, <code>raw_spinlock</code>, 인터럽트를 끈 구간</td><td>가능</td><td><strong>불가</strong></td><td>불가</td><td><strong>불가</strong> (<code>GFP_ATOMIC</code>도)</td></tr>
+      <tr><td><code>spinlock_t</code>를 쥔 구간, softirq</td><td>가능</td><td>가능</td><td>불가</td><td><code>GFP_ATOMIC</code></td></tr>
+      <tr><td>IRQ 스레드, 일반 커널 스레드</td><td>가능</td><td>가능</td><td>가능</td><td><code>GFP_KERNEL</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>드라이버는 이렇게 쓴다: 짧은 위쪽, 스레드 아래쪽</h3>
+  <p>GPIO 버튼 드라이버입니다. hardirq에서는 시각만 찍고 나오고, 나머지는 스레드가 합니다. 이 모양이면 일반 커널과 RT 커널 양쪽에서 모두 옳습니다.</p>
+  <c file="rt_button.c" src="../code/kmod/rt_button.c" cc></c>
+  <ul>
+    <li>첫째 핸들러(<code>btn_hard</code>)와 둘째 핸들러(<code>btn_thread</code>)를 <strong>둘 다</strong> 주었으므로, 첫째는 RT 커널에서도 진짜 hardirq에서 돕니다. 그래서 락이 <code>raw_spinlock_t</code>입니다.</li>
+    <li>첫째를 <code>NULL</code>로 주면 커널이 기본 핸들러(깨우기만 함)를 넣습니다. 시각이 정밀할 필요가 없다면 그쪽이 더 간단합니다.</li>
+    <li><code>IRQF_ONESHOT</code>은 스레드가 끝날 때까지 이 인터럽트 선을 막아 둡니다. 레벨 인터럽트에서 빠뜨리면 폭풍이 납니다.</li>
+  </ul>
+  <div class="bench" id="drvBench">
+    <header><b>실습 벤치 9-A · 이 드라이버, RT 커널에서 안전한가?</b><span>CODE REVIEW</span></header>
+    <div class="body"><div id="dvList"></div><p class="tokc" id="dvScore"></p></div>
+  </div>
+
+  <h3>우선순위 지도에 커널 스레드를 함께 그려라</h3>
+  <p>RT 커널에서는 드라이버도 우선순위를 가진 스레드입니다. 내 RT 루프와 커널 스레드 사이의 순서를 <strong>직접 정해야</strong> 합니다. 기본값 50은 "일단 가운데"라는 뜻이지 여러분의 시스템에 맞는 값이 아닙니다.</p>
+  <div class="ladder">
+    <div><b>90~99</b><span>비워 둔다. 측정 도구와 응급용 셸의 자리.</span></div>
+    <div><b>85</b><span>제어 루프가 기다리는 장치의 IRQ 스레드. 예: CAN, 모터 SPI</span></div>
+    <div><b>80</b><span>제어 루프</span></div>
+    <div><b>60</b><span>덜 급한 RT 작업. 예: 센서 융합</span></div>
+    <div><b>50</b><span>나머지 장치의 IRQ 스레드 (기본값 그대로)</span></div>
+    <div><b>1</b><span><code>ktimers</code>. 일반 태스크의 타이머를 처리</span></div>
+    <div><b>fair</b><span>로깅, 통신, 인지, UI</span></div>
+  </div>
+  <sh file="irq_prio.sh">
+# Raise the IRQ threads of the CAN controller above the control loop (names vary by board).
+for pid in $(pgrep -f 'irq/.*can'); do sudo chrt -f -p 85 "$pid"; done
+ps -eLo pid,rtprio,psr,comm --sort=-rtprio | grep -E 'irq/|ktimers|rcu' | head -20
+  </sh>
+  <p>우선순위를 받는 쪽(제어 루프)이 주는 쪽(IRQ 스레드)보다 높으면, 내가 바쁠수록 데이터가 늦게 옵니다. <strong>데이터가 흐르는 방향대로 우선순위를 내려가게</strong> 놓는 것이 기본입니다.</p>
+
+  <div class="call warn"><span class="lab">흔한 함정: timerfd와 epoll</span>
+    <p>RT 정책인 스레드가 <code>clock_nanosleep</code>으로 자면 그 타이머는 RT 커널에서도 hardirq에서 바로 처리됩니다. 그런데 <strong><code>timerfd</code>의 타이머는 <code>ktimers</code> 스레드(FIFO 1)를 거칩니다.</strong> 그 코어에 우선순위 2 이상의 다른 RT 스레드가 돌고 있으면 내 알람이 그것이 끝날 때까지 밀립니다. 이벤트 루프 프레임워크를 RT 스레드에 그대로 쓰면 만나는 문제입니다. 가장 안쪽 루프는 <code>clock_nanosleep</code>으로 돌리세요.</p>
+  </div>
+
+  <h3>RT 커널에서도 남는 지연</h3>
+  <ol class="steps">
+    <li><strong>인터럽트를 끄거나 <code>raw_spinlock</code>을 쥔 구간.</strong> 메인라인 핵심 코드는 짧게 다듬어졌지만, 벤더 드라이버는 그렇지 않을 수 있습니다. Orin의 GPU 드라이버, Pi의 펌웨어 통신이 대표적인 확인 대상입니다.</li>
+    <li><strong>하드웨어와 펌웨어.</strong> EL3, SMI, 깊은 절전에서 깨기, 버스 경쟁.</li>
+    <li><strong>나보다 높은 우선순위.</strong> 내가 정한 것이므로 RTA로 계산합니다.</li>
+    <li><strong>메모리 경쟁.</strong> 락이 없어도 L3와 DRAM은 나눠 씁니다.</li>
+  </ol>
+  <p>숫자로 감을 잡아 봅시다. Pi 5에서 우분투의 6.8 커널로 250Hz 비행 제어 작업을 돌린 2026년 연구에서는, 심한 부하에서 일반 커널의 최악이 9ms를 넘었고 RT 커널의 실시간 정책은 약 225µs 이하였습니다. NVIDIA 문서의 Thor 측정 예에서는 격리한 코어의 최댓값이 26µs, 부하가 걸린 일반 코어가 96µs였습니다. 격리 여부, 부하, 측정 시간이 다르므로 <strong>서로 비교할 숫자는 아니고</strong>, 자릿수를 보세요.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · RT 커널의 값 치르기</span>
+    <p>RT 커널은 공짜가 아닙니다. 네트워크 패킷 하나를 처리하는 데 일반 커널은 핸들러 안에서 2µs, RT 커널은 스레드 깨우기 1.5µs가 더 든다고 합시다. 초당 40,000패킷입니다.</p>
+    <ol>
+      <li>일반: 40000 × 2 = 80ms/초, 코어의 <strong>8%</strong>.</li>
+      <li>RT: 40000 × 3.5 = 140ms/초, <strong>14%</strong>. 처리 비용이 75% 늘었습니다.</li>
+      <li>대신 이 일은 우선순위 50의 스레드가 되었습니다. 제어 루프(80)가 받는 방해는 매번 최대 2µs 이상에서 <strong>깨우는 hardirq 한 번</strong>으로 줄었습니다.</li>
+      <li>평균 처리량을 내고 최악 지연을 샀습니다. 이 거래가 맞는 시스템에서만 RT 커널을 쓰면 됩니다.</li>
+    </ol>
+  </div>
+
+  <h3>보드별로 RT 커널을 얻는 법</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>플랫폼</th><th>방법</th><th>주의</th></tr></thead>
+    <tbody>
+      <tr><td>Raspberry Pi OS 64비트</td><td><code>apt install linux-image-rpi-v8-rt</code> 후 <code>config.txt</code>에 <code>kernel=kernel8_rt.img</code></td><td>4KB 페이지. <code>NO_HZ_FULL</code>, <code>RCU_NOCB_CPU</code>는 꺼져 있어 필요하면 직접 빌드</td></tr>
+      <tr><td>JetPack 7.2 (Orin)</td><td>NVIDIA의 <code>rt-kernel</code> 저장소에서 <code>nvidia-l4t-rt-kernel</code>과 관련 패키지</td><td>Developer Preview 품질. <code>extlinux.conf</code>에서 <code>DEFAULT real-time</code></td></tr>
+      <tr><td>우분투 26.04 (amd64, arm64)</td><td><code>apt install ubuntu-realtime</code></td><td>레거시 iptables 모듈이 빠져 있다</td></tr>
+      <tr><td>직접 빌드</td><td>6.12 이상에서 <code>CONFIG_EXPERT</code> + <code>CONFIG_PREEMPT_RT</code></td><td>벤더 외부 모듈도 같은 설정으로 다시 빌드</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 9-1</b><span>RT 커널에서 <code>spin_lock_irqsave(&amp;s, flags)</code>를 잡은 구간에 타이머 인터럽트가 들어올 수 있나요? <code>raw_spin_lock_irqsave</code>라면요?</span></summary>
+      <div class="sol"><p>첫째는 <span class="ans">들어옵니다</span>. RT에서 <code>spinlock_t</code>의 <code>_irqsave</code>는 인터럽트를 끄지 않습니다. 둘째는 <span class="ans">들어오지 못합니다</span>. raw 락은 어느 커널에서나 원래 뜻 그대로입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 9-2</b><span>RT 커널을 깔았는데 CAN으로 도는 1kHz 루프(FIFO 80)가 부하 때 가끔 응답을 놓칩니다. IRQ 스레드 우선순위는 기본값입니다. 무엇을 의심하나요?</span></summary>
+      <div class="sol"><p>CAN의 IRQ 스레드가 FIFO 50이라 다른 장치의 IRQ 스레드(모두 50)와 <span class="ans">같은 줄에 서 있고</span>, 제어 루프보다도 낮습니다. 네트워크 IRQ 스레드가 길게 돌면 CAN이 밀립니다. CAN을 85로 올리거나, 네트워크 IRQ를 다른 코어로 보냅니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 9-3</b><span>벤더 드라이버를 RT 커널에 올리자 hardirq에서 "sleeping function called from invalid context"가 뜹니다. 드라이버는 핸들러에 <code>IRQF_NO_THREAD</code>를 주고 안에서 <code>spin_lock</code>을 씁니다. 수정 방향 두 가지는?</span></summary>
+      <div class="sol"><p>① <code>IRQF_NO_THREAD</code>가 정말 필요한지 보고, 아니면 <span class="ans">제거해서 스레드로 돌게</span> 합니다. ② 꼭 hardirq여야 한다면 락을 <span class="ans"><code>raw_spinlock_t</code>로 바꾸고</span> 그 락을 쥐는 모든 구간이 아주 짧은지 확인합니다. 습관적으로 ②를 고르면 시스템 전체의 최악 지연이 늘어납니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 9-4</b><span>"RT 커널로 바꾸면 우리 비전 처리 파이프라인이 빨라지나요?"라는 질문에 답하세요.</span></summary>
+      <div class="sol"><p><span class="ans">아니오.</span> 처리량은 같거나 조금 줄어듭니다. RT 커널은 최악 지연을 줄이는 도구입니다. 비전 처리와 제어 루프가 한 보드에 있고 제어가 밀리는 것이 문제라면 도움이 됩니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>PREEMPT_RT = 스레드 인터럽트 + 잠드는 spinlock(PI) + 선점 가능한 softirq. 우선순위 하나로 통일.</li>
+      <li>hardirq에 남는 코드에는 <code>raw_spinlock_t</code>만. 메모리 할당 금지.</li>
+      <li>IRQ 스레드 우선순위는 직접 정한다. 데이터가 흐르는 방향대로 내려가게.</li>
+      <li>남는 지연: 인터럽트 금지 구간, 펌웨어, 더 높은 우선순위, 메모리 경쟁.</li>
+      <li>평균 처리량을 내고 최악 지연을 사는 거래다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>일반 커널에서 우선순위 99로도 못 이기던 softirq를 RT 커널에서는 왜 이기나?</li>
+      <li><code>spinlock_t</code>와 <code>raw_spinlock_t</code>가 일반 커널에서는 같은데 왜 이름을 나눴나?</li>
+      <li>RT 커널을 깔아도 해결되지 않는 지연 세 가지를 대라.</li>
+    </ul>
+  </div>
+  <p>커널은 이제 제때 깨워 줄 준비가 되었습니다. 남은 것은 깨어난 뒤의 일, 곧 여러분의 코드입니다.</p>
+
+  <div class="quiz" data-quiz="ch9"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch9" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

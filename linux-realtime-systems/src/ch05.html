@@ -1,0 +1,153 @@
+<!-- ============ CH5 ============ -->
+<section class="chapter col" id="ch5">
+  <div class="eyebrow">Part II · 커널의 시간 — 5장</div>
+  <h2>인터럽트</h2>
+  <p class="goal">이 장을 마치면: 인터럽트가 장치에서 핸들러까지 가는 길을 GIC 기준으로 설명할 수 있고, hardirq·softirq·스레드 핸들러의 차이를 지연의 관점에서 말할 수 있으며, 인터럽트 응답 시간의 최악을 식으로 계산할 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>2장의 타이머 PPI, 3장의 정밀한 예외.</p>
+
+  <h3>장치에서 CPU까지: 배달부는 GIC이다</h3>
+  <p>장치가 신호를 올리면 곧장 CPU로 가지 않습니다. arm64에서는 <strong>GIC</strong>(Generic Interrupt Controller)가 모든 신호를 모아, 우선순위를 따지고, 어느 코어로 보낼지 정합니다. 인터럽트는 종류에 따라 번호대가 다릅니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>종류</th><th>번호 (INTID)</th><th>뜻</th><th>예</th></tr></thead>
+    <tbody>
+      <tr><td>SGI</td><td>0~15</td><td>코어가 다른 코어에게 보낸다</td><td>IPI: 스케줄러 깨우기, 함수 호출</td></tr>
+      <tr><td>PPI</td><td>16~31</td><td>코어마다 따로 있는 장치</td><td>arch timer, PMU</td></tr>
+      <tr><td>SPI</td><td>32~1019</td><td>모든 코어가 나눠 쓰는 장치</td><td>UART, 이더넷, GPIO</td></tr>
+      <tr><td>LPI</td><td>8192~ (GICv3)</td><td>메시지로 오는 인터럽트</td><td>PCIe MSI</td></tr>
+    </tbody>
+  </table></div>
+  <figure class="fig">
+    <svg viewBox="0 0 640 240" role="img" aria-label="장치 신호가 GIC 분배기와 코어별 인터페이스를 거쳐 CPU의 벡터로 들어가는 경로">
+      <rect class="sv-r1" x="14" y="26" width="108" height="36" rx="5"/><text class="sv-t" x="68" y="49" text-anchor="middle">이더넷 (SPI)</text>
+      <rect class="sv-r1" x="14" y="76" width="108" height="36" rx="5"/><text class="sv-t" x="68" y="99" text-anchor="middle">GPIO (SPI)</text>
+      <rect class="sv-r1" x="14" y="176" width="108" height="36" rx="5"/><text class="sv-t" x="68" y="199" text-anchor="middle">코어 타이머 (PPI)</text>
+      <rect class="sv-r3" x="180" y="22" width="120" height="96" rx="6"/><text class="sv-t" x="240" y="56" text-anchor="middle">Distributor</text><text class="sv-m" x="240" y="76" text-anchor="middle">켜짐? 우선순위?</text><text class="sv-m" x="240" y="94" text-anchor="middle">어느 코어로?</text>
+      <rect class="sv-r3" x="350" y="22" width="110" height="190" rx="6"/><text class="sv-t" x="405" y="88" text-anchor="middle">코어별</text><text class="sv-t" x="405" y="108" text-anchor="middle">CPU 인터페이스</text><text class="sv-m" x="405" y="130" text-anchor="middle">마스크보다</text><text class="sv-m" x="405" y="146" text-anchor="middle">높은 것만 통과</text>
+      <rect class="sv-core" x="510" y="70" width="116" height="90" rx="6"/><text class="sv-core-t" x="568" y="104" text-anchor="middle">CPU</text><text class="sv-core-t" x="568" y="128" text-anchor="middle" style="font-size:11px">PSTATE.I = 0 ?</text>
+      <path class="sv-ln" d="M122 44 L178 56" marker-end="url(#arw)"/><path class="sv-ln" d="M122 94 L178 82" marker-end="url(#arw)"/><path class="sv-ln" d="M300 70 L348 88" marker-end="url(#arw)"/><path class="sv-ln" d="M122 194 L348 172" marker-end="url(#arw)"/><path class="sv-s" d="M460 116 L508 116" marker-end="url(#arws)"/><text class="sv-m" x="484" y="106" text-anchor="middle">IRQ</text>
+      <path class="sv-ac" d="M568 160 L568 226 L405 226 L405 214" marker-end="url(#arwa)"/><text class="sv-m" x="486" y="220" text-anchor="middle">IAR 읽기 → EOIR 쓰기</text>
+    </svg>
+    <figcaption>그림 5-1. 마지막 관문은 CPU의 PSTATE.I 비트다. 이 비트가 1이면 인터럽트는 GIC에서 대기(pending)하고, 0이 되는 순간 들어온다.</figcaption>
+  </figure>
+  <p>CPU가 IRQ를 받으면 <code>ELR_EL1</code>에 돌아갈 주소, <code>SPSR_EL1</code>에 상태를 저장하고 <strong>PSTATE.I를 1로 만들어 다른 IRQ를 막은 채</strong> 벡터로 뜁니다. 커널은 GIC의 <strong>IAR</strong>을 읽어 "몇 번이 왔나"를 알아내면서 접수(acknowledge)하고, 핸들러를 부르고, <strong>EOIR</strong>에 써서 끝났다고 알립니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>Pi 5</th><th>Orin</th><th>amd64</th></tr></thead>
+    <tbody>
+      <tr><td>컨트롤러</td><td>GICv2 (GIC-400)</td><td>GICv3</td><td>LAPIC + IO-APIC / MSI-X</td></tr>
+      <tr><td>접수·완료</td><td>MMIO 레지스터 읽기·쓰기</td><td>시스템 레지스터 <code>ICC_IAR1_EL1</code></td><td>IDT 벡터로 직접, EOI 쓰기</td></tr>
+      <tr><td>막는 비트</td><td>PSTATE.I</td><td>PSTATE.I</td><td>RFLAGS.IF</td></tr>
+      <tr><td>가짜 NMI</td><td>없음</td><td><code>irqchip.gicv3_pseudo_nmi=1</code></td><td>진짜 NMI가 있다</td></tr>
+    </tbody>
+  </table></div>
+  <p>Pi 5의 GICv2는 접수할 때 메모리 매핑된 레지스터를 읽어야 해서 GICv3보다 진입이 조금 느립니다. 4장에서 본 "장치 읽기는 왕복을 기다린다"가 여기에 나타납니다.</p>
+
+  <h3>지연의 가장 큰 적은 인터럽트가 아니라 "인터럽트가 꺼진 시간"이다</h3>
+  <p>리눅스는 인터럽트 핸들러 안에서 다른 인터럽트를 받지 않습니다. 우선순위가 더 높은 인터럽트도 기다립니다. 커널 코드도 자료 구조를 보호하려고 <code>local_irq_save()</code>나 <code>spin_lock_irqsave()</code>로 인터럽트를 끕니다. 그동안 타이머가 울려도 아무 일도 일어나지 않습니다.</p>
+  <div class="eq"><var>L</var><sub>irq</sub> = <span class="term">꺼진 구간의 남은 길이</span> + <span class="term">먼저 와 있던 핸들러들</span> + <span class="term">진입 비용</span> <small>세 항의 최악을 더한 것이 인터럽트 지연의 상한</small></div>
+  <p>진입 비용은 1µs 안팎으로 거의 일정합니다. 문제는 앞의 두 항이고, 이것은 <strong>내 코드가 아니라 다른 드라이버가 정합니다</strong>. 드라이버 하나가 인터럽트를 끄고 200µs 동안 하드웨어를 폴링하면, 그 코어의 모든 실시간 약속이 200µs 밀립니다.</p>
+
+  <h3>핸들러의 일은 세 군데로 나눌 수 있다</h3>
+  <p>인터럽트를 끈 채로 오래 일하면 안 되므로, 급한 일만 바로 하고 나머지는 미룹니다. 미루는 곳이 어디냐에 따라 실시간 성질이 완전히 달라집니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>곳</th><th>언제 도나</th><th>끼어들 수 있는 것</th><th>잠들 수 있나</th></tr></thead>
+    <tbody>
+      <tr><td><strong>hardirq</strong></td><td>즉시</td><td>없음 (NMI 제외)</td><td>아니오</td></tr>
+      <tr><td><strong>softirq</strong> (네트워크, 블록, 타이머)</td><td>hardirq가 끝나고 나가는 길에, 또는 <code>ksoftirqd</code>에서</td><td>hardirq만. <strong>RT 스레드도 못 끼어든다</strong></td><td>아니오</td></tr>
+      <tr><td><strong>스레드 핸들러</strong> (<code>irq/NN-이름</code>)</td><td>스케줄러가 골랐을 때. FIFO 50</td><td>우선순위 51 이상의 RT 스레드</td><td>예</td></tr>
+      <tr><td>workqueue</td><td>일반 커널 스레드에서</td><td>모든 RT 스레드</td><td>예</td></tr>
+    </tbody>
+  </table></div>
+  <p>표의 두 번째 줄이 일반 커널에서 RT 스레드가 늦는 흔한 이유입니다. 네트워크 패킷이 쏟아지면 softirq가 길게 돌고, 그동안 우선순위 99짜리 RT 스레드도 기다립니다. 스케줄러의 <em>바깥</em>에서 일어나는 일이라 우선순위로 이길 수 없습니다. <strong>PREEMPT_RT는 이것들을 전부 스레드로 옮겨 스케줄러 안으로 끌어들입니다</strong>(9장).</p>
+  <div class="bench" id="irqBench">
+    <header><b>실습 벤치 5-A · 알람이 울렸는데 왜 안 깨어나지?</b><span>IRQ LATENCY</span></header>
+    <div class="body">
+      <div class="seg" id="iqK" role="group" aria-label="커널 종류"><button type="button" data-v="std" aria-pressed="true">일반 커널</button><button type="button" data-v="rt" aria-pressed="false">PREEMPT_RT</button></div>
+      <div class="ctls">
+        <div class="ctl"><label for="iqOff">인터럽트를 끈 구간 (µs)</label><output id="oIqOff"></output><input type="range" id="iqOff" min="0" max="200" step="5" value="30"></div>
+        <div class="ctl"><label for="iqH">네트워크 핸들러 본체 (µs)</label><output id="oIqH"></output><input type="range" id="iqH" min="2" max="100" step="2" value="20"></div>
+        <div class="ctl"><label for="iqS">이어지는 softirq (µs)</label><output id="oIqS"></output><input type="range" id="iqS" min="0" max="400" step="10" value="150"></div>
+        <div class="ctl"><label for="iqL">spinlock을 쥔 커널 구간 (µs)</label><output id="oIqL"></output><input type="range" id="iqL" min="0" max="200" step="5" value="40"></div>
+      </div>
+      <svg class="plot" id="iqSvg" viewBox="0 0 600 226" role="img" aria-label="알람 시점부터 RT 스레드 시작까지의 시간축"></svg>
+      <div class="legend"><span><i style="background:var(--bad)"></i>인터럽트 꺼짐</span><span><i style="background:var(--signal)"></i>핸들러·softirq</span><span><i style="background:var(--muted)"></i>선점 꺼짐 (spinlock)</span><span><i style="background:var(--accent)"></i>RT 스레드</span></div>
+      <div class="status g" id="iqNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>softirq를 400µs로 올리고 두 커널을 오가 보세요. 일반 커널에서는 그대로 지연이 되고, RT 커널에서는 NIC 스레드(FIFO 50)의 몫이 되어 RT 스레드 뒤로 밀려납니다. 하지만 <strong>"인터럽트를 끈 구간"은 어느 커널에서도 없어지지 않습니다.</strong> RT 커널에서 남는 지연을 추적하면 대개 여기에 도착합니다.</p>
+
+  <h3>인터럽트를 보내지 않는 것이 가장 좋은 대책이다</h3>
+  <p>RT 코어에 남의 인터럽트가 오지 않게 하면 위 식의 둘째 항이 사라집니다. SPI는 어느 코어로 보낼지 고를 수 있습니다.</p>
+  <sh file="irq_affinity.sh">
+cat /proc/interrupts                          # which IRQ lands on which CPU, and how often
+echo 7 | sudo tee /proc/irq/default_smp_affinity    # hex mask 0b0111: new IRQs go to CPUs 0-2
+for i in /proc/irq/[0-9]*; do                 # keep device IRQs on CPUs 0-2
+    echo 0-2 | sudo tee "$i/smp_affinity_list" >/dev/null 2>&1
+done
+sudo systemctl disable --now irqbalance       # or it will undo the work above
+  </sh>
+  <p>PPI는 옮길 수 없습니다. 코어 타이머는 그 코어의 것이니까요. 다행히 그것은 내가 부른 손님입니다. 거꾸로 <strong>RT 루프가 기다리는 장치의 인터럽트는 RT 코어로 보내는 편</strong>이 낫습니다. 다른 코어에서 받으면 깨우라는 IPI(SGI)를 한 번 더 거쳐야 합니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 인터럽트 부하</span>
+    <p>기가비트 이더넷으로 1500바이트 패킷이 최대로 들어옵니다. 핸들러와 softirq를 합쳐 패킷당 4µs라고 합시다.</p>
+    <ol>
+      <li>초당 패킷: 10⁹ ÷ (1500 × 8) ≈ <strong>83,000개</strong>(헤더와 간격은 무시).</li>
+      <li>패킷마다 처리하면 83000 × 4µs = <strong>0.33초/초</strong>, 코어 하나의 33%.</li>
+      <li>패킷 사이 간격은 12µs입니다. 이 코어에서 RT 스레드가 깨어날 때 핸들러와 겹칠 확률이 약 1/3이고, 겹치면 수 µs 늦습니다.</li>
+      <li>드라이버가 64개씩 모아 처리(NAPI)하면 인터럽트는 줄지만, 한 번에 64 × 4 = <strong>256µs</strong> 동안 이어집니다. 평균은 좋아지고 최악은 나빠졌습니다.</li>
+    </ol>
+  </div>
+  <p>4번이 1장의 주제 그대로입니다. 처리량을 위한 묶음 처리가 실시간의 최악을 늘립니다. 대책은 네트워크 인터럽트를 다른 코어로 보내는 것입니다.</p>
+
+  <h3>커널도 모르게 시간을 훔치는 손님이 있다</h3>
+  <p>arm64 CPU에는 특권 단계가 네 개 있습니다. 앱은 EL0, 커널은 EL1, 하이퍼바이저는 EL2, 보안 펌웨어(TF-A)는 <strong>EL3</strong>입니다. EL3로 가는 인터럽트나 <code>smc</code> 호출은 커널이 막을 수도, 볼 수도 없습니다. 커널 눈에는 시간이 그냥 사라집니다.</p>
+  <ul>
+    <li>PSCI로 코어를 재우고 깨우기, 일부 보드의 클럭·전압 변경, 보안 서비스 호출, UEFI 런타임 서비스가 여기 해당합니다.</li>
+    <li>NVIDIA가 Orin의 RT 커널에서 <code>efi=runtime</code>을 빼라고 권하는 이유도 펌웨어 호출이 지연을 늘릴 수 있기 때문입니다.</li>
+  </ul>
+  <div class="call amd"><span class="lab">amd64에서는</span>
+    <p>같은 역할을 하는 악명 높은 존재가 <strong>SMI</strong>(System Management Interrupt)입니다. BIOS가 전원 관리, USB 키보드 에뮬레이션, 팬 제어를 하려고 모든 코어를 수십~수백 µs 멈춥니다. 커널 설정으로 없앨 수 없고, BIOS 메뉴에서 끄거나 보드를 바꿔야 합니다. <code>hwlatdetect</code>로 찾습니다(12장).</p>
+  </div>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong>핸들러에서 <code>printk</code>를 부른다.</strong> 시리얼 콘솔이 연결돼 있으면 115200bps에서 한 글자에 87µs입니다. 40글자면 3.5ms입니다. 최근 커널은 콘솔 출력을 스레드로 넘기는 방향으로 바뀌었지만, 드라이버가 지원해야 효과가 있습니다.</li>
+      <li><strong>핸들러에서 장치가 준비될 때까지 돈다.</strong> <code>while (!(readl(STATUS) &amp; DONE));</code> 이 한 줄이 상한 없는 지연입니다.</li>
+      <li><strong>인터럽트 우선순위로 해결하려 한다.</strong> GIC에는 우선순위가 있지만 리눅스는 일반 IRQ끼리 중첩을 허용하지 않습니다. RTOS와 다른 점입니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 5-1</b><span>어떤 코어에서 인터럽트가 꺼지는 최장 구간이 45µs, 다른 장치 핸들러 두 개가 각각 최대 12µs와 30µs, 진입 비용이 1µs입니다. 타이머 핸들러가 시작되기까지의 최악은?</span></summary>
+      <div class="sol"><p>꺼진 구간이 시작되자마자 타이머와 두 장치가 모두 신호를 올리고, 다른 둘이 먼저 처리되는 경우입니다. 45 + 12 + 30 + 1 = <span class="ans">88µs</span>. 장치 둘의 IRQ를 다른 코어로 보내면 46µs입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 5-2</b><span><code>/proc/interrupts</code>에서 RT용 코어 3의 열을 보니 <code>arch_timer</code>가 초당 1250번 늘고 있습니다. RT 루프는 1kHz이고 HZ=250입니다. 어디서 온 숫자인가요?</span></summary>
+      <div class="sol"><p>RT 루프의 hrtimer 1000번 + 스케줄러 tick 250번 = <span class="ans">1250번</span>. tick 250번은 <code>nohz_full</code>로 줄일 수 있습니다(11장). Pi OS 기본 커널은 이 옵션이 꺼져 있습니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 5-3</b><span>CAN 수신 인터럽트가 코어 0에서 처리되고, 이를 기다리는 RT 스레드는 격리된 코어 3에 있습니다. 메시지 도착부터 스레드 시작까지의 단계를 순서대로 쓰고, 한 단계를 줄이는 방법을 말하세요.</span></summary>
+      <div class="sol"><p>CAN → GIC → 코어 0의 핸들러 → 깨우기 → <strong>코어 3으로 SGI(IPI)</strong> → 코어 3의 스케줄러 → 스레드. <span class="ans">CAN의 IRQ 친화도를 코어 3으로</span> 바꾸면 IPI 단계가 사라지고, 코어 0이 바쁠 때의 영향도 없어집니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 5-4</b><span>일반 커널에서 우선순위 99 FIFO 스레드가 네트워크 부하 때만 300µs씩 늦습니다. 인터럽트를 끈 구간은 짧습니다. 원인 후보와 확인 방법은?</span></summary>
+      <div class="sol"><p><span class="ans">softirq(NET_RX)</span>가 후보입니다. 스케줄러 밖에서 돌므로 우선순위 99도 못 이깁니다. <code>/proc/softirqs</code>의 증가를 보거나, <code>irq:softirq_entry/exit</code> 트레이스포인트로 구간을 잽니다. 해법은 IRQ를 다른 코어로 옮기거나 PREEMPT_RT를 쓰는 것입니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>장치 → GIC(Distributor → CPU 인터페이스) → PSTATE.I 확인 → 벡터 → IAR 접수 → 핸들러 → EOIR.</li>
+      <li>인터럽트 지연 = 꺼진 구간 + 앞선 핸들러 + 진입 비용. 앞의 둘이 지배한다.</li>
+      <li>일반 커널의 softirq는 스케줄러 밖에 있어서 RT 우선순위로 못 이긴다.</li>
+      <li>RT 코어에서 남의 IRQ를 치우고, 내가 기다리는 IRQ는 데려온다.</li>
+      <li>EL3 펌웨어(arm64)와 SMI(amd64)는 커널 밖에서 시간을 훔친다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>PSTATE.I가 1인 동안 들어온 인터럽트는 어디에서 무엇을 하고 있나? 사라지나?</li>
+      <li>NAPI 같은 묶음 처리가 처리량에는 좋고 실시간에는 나쁜 이유는?</li>
+      <li>우선순위 99가 softirq를 이기지 못하는 이유를 "스케줄러 안과 밖"이라는 말로 설명하라.</li>
+    </ul>
+  </div>
+  <p>타이머 핸들러가 돌았고, 내 스레드를 "실행 가능"으로 표시했습니다. 하지만 아직 내 코드는 한 줄도 돌지 않았습니다. 커널에서 유저스페이스까지 남은 길을 다음 장에서 걷습니다.</p>
+
+  <div class="quiz" data-quiz="ch5"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch5" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>

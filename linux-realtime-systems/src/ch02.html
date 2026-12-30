@@ -1,0 +1,175 @@
+<!-- ============ CH2 ============ -->
+<section class="chapter col" id="ch2">
+  <div class="eyebrow">Part I · 하드웨어의 시간 — 2장</div>
+  <h2>시계, 타이머, tick</h2>
+  <p class="goal">이 장을 마치면: 시계(카운터)와 알람(비교기)과 스케줄러 tick을 구분할 수 있고, arm64의 타이머 레지스터가 어떻게 인터럽트를 만드는지 설명할 수 있으며, 드리프트가 없는 주기 루프를 쓸 수 있습니다.</p>
+  <p class="pre"><b>준비물</b>1장의 지연과 드리프트.</p>
+
+  <h3>시간은 카운터 하나에서 나온다</h3>
+  <p>SoC 안에는 일정한 주파수로 1씩 올라가는 64비트 카운터가 있습니다. arm64에서는 이것을 <strong>generic timer</strong>(커널 이름은 <code>arch_timer</code>)라고 부르고, 모든 코어가 같은 값을 봅니다. 읽는 방법은 시스템 레지스터 하나를 읽는 것입니다.</p>
+  <div class="tabs" data-arch>
+    <div role="tablist" aria-label="아키텍처 선택"><button role="tab" type="button" aria-selected="true" data-a="arm">arm64</button><button role="tab" type="button" aria-selected="false" data-a="x86">amd64</button></div>
+    <div class="panel" data-p="arm">
+      <asm file="counter_arm64.s">
+isb                      // keep the read from being executed early
+mrs  x0, cntvct_el0      // virtual counter value, readable from user space
+mrs  x1, cntfrq_el0      // its frequency in Hz (set by firmware)
+      </asm>
+    </div>
+    <div class="panel" data-p="x86" hidden>
+      <asm file="counter_amd64.s">
+rdtscp                   // EDX:EAX = time stamp counter, ECX = CPU id
+shl  rdx, 32
+or   rax, rdx            // 64-bit cycle-like count; frequency comes from CPUID or calibration
+      </asm>
+    </div>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>Raspberry Pi 5</th><th>Jetson Orin</th><th>amd64</th></tr></thead>
+    <tbody>
+      <tr><td>카운터</td><td><code>arch_sys_counter</code></td><td><code>arch_sys_counter</code></td><td><code>tsc</code></td></tr>
+      <tr><td>주파수</td><td>54 MHz</td><td>31.25 MHz</td><td>대개 CPU 기준 클럭 (수 GHz)</td></tr>
+      <tr><td>한 눈금</td><td>18.5 ns</td><td>32 ns</td><td>1 ns 미만</td></tr>
+      <tr><td>알람</td><td>코어마다 있는 비교기</td><td>코어마다 있는 비교기</td><td>LAPIC 타이머 (TSC-deadline)</td></tr>
+    </tbody>
+  </table></div>
+  <p>CPU 클럭이 2.4GHz여도 <strong>시계의 눈금은 CPU 클럭이 아닙니다</strong>. Pi 5에서 어떤 시각이든 18.5ns보다 촘촘하게 말할 수 없습니다. 대신 이 카운터는 CPU 주파수가 바뀌거나 코어가 잠들어도 같은 빠르기로 갑니다. 시계로서는 그쪽이 훨씬 중요합니다.</p>
+  <div class="call amd"><span class="lab">amd64에서는</span>
+    <p>옛 x86의 TSC는 CPU 주파수를 따라 변했습니다. 지금은 <code>constant_tsc</code>와 <code>nonstop_tsc</code> 플래그가 있으면 믿고 쓸 수 있습니다. 커널이 TSC를 못 믿겠다고 판단하면 느린 <code>hpet</code>으로 바꾸는데, 시각 한 번 읽는 데 수백 ns 이상이 걸려 실시간 성능이 무너집니다. <code>cat /sys/devices/system/clocksource/clocksource0/current_clocksource</code>가 <code>tsc</code>인지 꼭 확인하세요.</p>
+  </div>
+
+  <h3>시계는 읽는 것이고, 알람은 거는 것이다</h3>
+  <p>"지금 몇 시인가"와 "그때 깨워 줘"는 다른 장치입니다. 커널도 둘을 다른 이름으로 부릅니다.</p>
+  <ul>
+    <li><strong>clocksource</strong>: 계속 증가하는 카운터. 읽기만 합니다.</li>
+    <li><strong>clockevent</strong>: "카운터가 이 값에 닿으면 인터럽트를 내라"고 거는 비교기. 코어마다 하나씩 있습니다.</li>
+  </ul>
+  <p>arm64에서 알람을 거는 일은 레지스터 두 개를 쓰는 것이 전부입니다. 커널의 <code>arm_arch_timer.c</code>가 하는 일을 줄이면 이렇습니다.</p>
+  <c file="set_next_event (요지, drivers/clocksource/arm_arch_timer.c)">
+u64 now = read_sysreg(cntvct_el0);
+write_sysreg(now + delta_ticks, cntv_cval_el0);   /* compare value: fire when counter >= this */
+write_sysreg(CTL_ENABLE, cntv_ctl_el0);           /* enabled, interrupt not masked */
+/* When the condition becomes true, the timer raises a PPI (a per-CPU interrupt) at the GIC. */
+  </c>
+  <p>조건은 "같아지면"이 아니라 "<strong>크거나 같으면</strong>"입니다. 이미 지난 시각을 걸어도 즉시 울리므로 알람을 놓치지 않습니다. 이 인터럽트가 GIC를 거쳐 CPU에 도착하는 과정은 5장에서 따라갑니다.</p>
+  <figure class="fig">
+    <svg viewBox="0 0 640 250" role="img" aria-label="카운터가 비교값에 닿으면 인터럽트가 나고, hrtimer 트리에서 가장 이른 만료 시각이 다음 비교값이 된다">
+      <rect class="sv-af" x="20" y="30" width="150" height="56" rx="6"/><text class="sv-t" x="95" y="54" text-anchor="middle">시스템 카운터</text><text class="sv-m" x="95" y="74" text-anchor="middle">CNTVCT 54 MHz</text>
+      <rect class="sv-af" x="20" y="150" width="150" height="56" rx="6"/><text class="sv-t" x="95" y="174" text-anchor="middle">비교값 (코어별)</text><text class="sv-m" x="95" y="194" text-anchor="middle">CNTV_CVAL</text>
+      <circle class="sv-core" cx="250" cy="118" r="24"/><text class="sv-core-t" x="250" y="124" text-anchor="middle">≥ ?</text>
+      <path class="sv-ln" d="M170 58 L230 104" marker-end="url(#arw)"/><path class="sv-ln" d="M170 178 L230 132" marker-end="url(#arw)"/>
+      <path class="sv-s" d="M274 118 L346 118" marker-end="url(#arws)"/><text class="sv-m" x="312" y="108" text-anchor="middle">PPI</text>
+      <rect class="sv-r2" x="350" y="90" width="126" height="56" rx="6"/><text class="sv-t" x="411" y="114" text-anchor="middle">타이머 인터럽트</text><text class="sv-m" x="413" y="134" text-anchor="middle">hrtimer_interrupt</text>
+      <rect class="sv-r3" x="494" y="30" width="140" height="176" rx="6"/><text class="sv-t" x="562" y="52" text-anchor="middle">hrtimer 트리</text>
+      <text class="sv-m" x="562" y="80" text-anchor="middle">① 1.000 ms  RT 루프</text><text class="sv-m" x="562" y="104" text-anchor="middle">② 1.350 ms  timerfd</text><text class="sv-m" x="562" y="128" text-anchor="middle">③ 4.000 ms  tick</text><text class="sv-m" x="562" y="152" text-anchor="middle">④ 90 ms  poll</text>
+      <path class="sv-ln" d="M476 118 L492 118" marker-end="url(#arw)"/>
+      <path class="sv-ac" d="M562 206 L562 232 L95 232 L95 208" marker-end="url(#arwa)"/><text class="sv-m" x="330" y="226" text-anchor="middle">가장 이른 만료 시각을 다음 비교값으로</text>
+    </svg>
+    <figcaption>그림 2-1. 소프트웨어 타이머는 수백 개여도 하드웨어 알람은 코어당 하나다. 커널은 늘 "가장 이른 것 하나"만 건다. 스케줄러 tick도 이 트리에 든 타이머 하나일 뿐이다.</figcaption>
+  </figure>
+
+  <h3>tick은 시계의 눈금이 아니라 스케줄러의 심장 박동이다</h3>
+  <p>"리눅스는 한 tick이 4ms라서 1ms 주기를 못 맞춘다"는 말은 <strong>20년 전에는 맞았고 지금은 틀립니다</strong>. tick은 커널이 <code>CONFIG_HZ</code>의 빠르기로 하는 정기 점검입니다. HZ=250이면 4ms마다 실행 시간 회계, 시분할, RCU 점검, 부하 분산 확인을 합니다.</p>
+  <p>예전에는 소프트웨어 타이머도 이 점검 때만 확인했으므로 분해능이 tick에 묶였습니다. 지금은 <code>CONFIG_HIGH_RES_TIMERS</code> 덕분에 <strong>hrtimer</strong>가 필요한 시각에 직접 알람을 겁니다. Pi 5의 기본 커널이 HZ=250이어도 250µs 주기 루프가 됩니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>옵션</th><th>tick의 동작</th><th>실시간에서의 뜻</th></tr></thead>
+    <tbody>
+      <tr><td><code>HZ_PERIODIC</code></td><td>항상 울린다</td><td>놀 때도 깨어난다. 옛 방식</td></tr>
+      <tr><td><code>NO_HZ_IDLE</code></td><td>놀고 있는 코어에서 멈춘다</td><td>Pi OS 기본값. 일하는 코어에는 tick이 온다</td></tr>
+      <tr><td><code>NO_HZ_FULL</code></td><td>실행할 태스크가 하나뿐인 코어에서도 멈춘다</td><td>계산만 하는 RT 코어에서 tick 방해가 사라진다 (11장)</td></tr>
+    </tbody>
+  </table></div>
+  <p>tick이 방해하는 양은 크지 않습니다. 한 번에 수 µs, HZ=1000이면 1초에 천 번입니다. 1ms 제어 루프라면 대개 무시할 수 있고, 수십 µs 주기로 코어를 독점해 도는 루프라면 없앨 가치가 있습니다.</p>
+
+  <h3>CLOCK_MONOTONIC을 쓰고, CLOCK_REALTIME은 쓰지 않는다</h3>
+  <c file="clocks.c" src="../code/clocks.c" check></c>
+  <div class="tbl"><table>
+    <thead><tr><th>시계</th><th>성질</th><th>쓰는 곳</th></tr></thead>
+    <tbody>
+      <tr><td><code>CLOCK_MONOTONIC</code></td><td>뒤로 가지 않는다. NTP가 빠르기만 살짝 조절한다</td><td><strong>주기 루프, 타임아웃, 지연 측정</strong></td></tr>
+      <tr><td><code>CLOCK_REALTIME</code></td><td>달력 시각. 사람이나 NTP가 뛰게 만들 수 있다</td><td>로그의 날짜, 다른 기계와 비교</td></tr>
+      <tr><td><code>CLOCK_MONOTONIC_RAW</code></td><td>NTP 조절도 받지 않는 날것</td><td>발진기 자체의 오차 측정</td></tr>
+      <tr><td><code>CLOCK_TAI</code></td><td>윤초 없는 국제 원자시</td><td>PTP, TSN으로 장비끼리 맞출 때</td></tr>
+      <tr><td><code>*_COARSE</code></td><td>마지막 tick의 시각을 돌려준다. 빠르지만 HZ만큼 거칠다</td><td>대략의 시각이면 되는 로그</td></tr>
+    </tbody>
+  </table></div>
+  <p>출력의 마지막 줄을 보세요. COARSE의 분해능 4,000,000ns는 이 커널이 HZ=250이라는 뜻입니다. tick의 정체가 여기서 드러납니다.</p>
+  <div class="work"><span class="lab">손으로 따라 풀기 1 · 눈금과 발진기 오차</span>
+    <ol>
+      <li>Pi 5의 카운터는 54MHz입니다. 한 눈금은 1/54,000,000초 = <strong>18.5ns</strong>. 1ms는 54,000눈금입니다.</li>
+      <li>Orin은 31.25MHz이므로 1/31,250,000초 = <strong>32ns</strong>, 1ms는 31,250눈금입니다.</li>
+      <li>발진기의 정확도가 ±20ppm(백만분의 20)이라고 합시다. 하루에 86,400초 × 20 × 10⁻⁶ = <strong>1.73초</strong>까지 어긋납니다.</li>
+      <li>두 보드가 반대 방향으로 20ppm씩 어긋나면 상대 오차는 40ppm입니다. 1kHz 루프 두 개의 위상이 한 주기(1ms)만큼 벌어지는 데 1ms ÷ 40 × 10⁻⁶ = <strong>25초</strong>면 됩니다.</li>
+    </ol>
+  </div>
+  <p>4번이 주는 교훈은 큽니다. 두 장비가 각자 완벽한 1kHz로 돌아도 <strong>서로는 맞지 않습니다</strong>. 여러 보드를 맞추려면 PTP 같은 시각 동기나 한쪽이 보내는 동기 신호가 필요합니다(13장).</p>
+
+  <h3>"1ms 동안 자기"가 아니라 "다음 시각까지 자기"</h3>
+  <p>이제 드리프트를 만드는 한 줄과 없애는 한 줄을 봅니다. 200µs 동안 일하고 자는 루프를 2000번 돌립니다.</p>
+  <c file="drift.c" src="../code/drift.c" check></c>
+  <p>상대 시간으로 자면 2초짜리 일에 <strong>0.48초</strong>가 밀립니다. 일하는 시간 200µs와 깨어나는 지연이 매번 더해지기 때문입니다. 절대 시각으로 자면 마지막 한 번의 지연만 남습니다.</p>
+  <div class="eq">상대: 밀림 = <var>N</var> × (<var>C</var> + <var>L</var>) &nbsp;&nbsp;·&nbsp;&nbsp; 절대: 밀림 = 마지막 <var>L</var> <small><var>N</var> 주기 수, <var>C</var> 일하는 시간, <var>L</var> 깨어나는 지연</small></div>
+  <div class="bench" id="driftBench">
+    <header><b>실습 벤치 2-A · 드리프트 시뮬레이터</b><span>RELATIVE vs ABSOLUTE</span></header>
+    <div class="body">
+      <div class="ctls">
+        <div class="ctl"><label for="drC">일하는 시간 C (µs)</label><output id="oDrC"></output><input type="range" id="drC" min="0" max="900" step="10" value="200"></div>
+        <div class="ctl"><label for="drL">평균 깨어남 지연 (µs)</label><output id="oDrL"></output><input type="range" id="drL" min="0" max="200" step="5" value="40"></div>
+        <div class="ctl"><label for="drN">주기 수 (주기 1ms)</label><output id="oDrN"></output><input type="range" id="drN" min="10" max="2000" step="10" value="200"></div>
+        <div class="ctl"><label for="drH">타이머 방식</label><select id="drH"><option value="hr">hrtimer (필요한 시각에 알람)</option><option value="250">tick에 묶인 타이머, HZ=250</option><option value="1000">tick에 묶인 타이머, HZ=1000</option></select></div>
+      </div>
+      <svg class="plot" id="drSvg" viewBox="0 0 600 246" role="img" aria-label="주기 번호에 따른 누적 밀림. 상대 수면은 직선으로 증가하고 절대 수면은 0 근처에 머문다"></svg>
+      <div class="legend"><span><i style="background:var(--signal)"></i>상대 시간으로 자기</span><span><i style="background:var(--accent)"></i>절대 시각까지 자기</span></div>
+      <div class="readout" id="drOut"></div>
+      <div class="status y" id="drNote" aria-live="polite"></div>
+    </div>
+  </div>
+  <p>타이머 방식을 "HZ=250"으로 바꿔 보세요. 절대 시각을 써도 4ms 격자에서만 깨어나므로 주기 네 개가 한꺼번에 몰려 옵니다. hrtimer가 없던 시절의 리눅스가 이랬습니다.</p>
+
+  <h3>타이머에는 일부러 넣은 여유가 있다</h3>
+  <p>일반 스레드가 자면 커널은 만료 시각에 <strong>timer slack</strong> 50µs를 허용합니다. 가까운 알람 여럿을 한 번에 처리해 전력을 아끼려는 것입니다. 2장의 예제를 <code>SCHED_FIFO</code>로 돌린 이유가 여기 있습니다. 실시간 정책의 스레드는 slack이 0이 됩니다. 실제로 커널 추적에서 일반 스레드의 알람은 만료 시각이 50,000ns 폭으로 찍히고, RT 스레드의 알람은 폭 없이 찍힙니다.</p>
+  <div class="call warn"><span class="lab">흔한 함정</span>
+    <ul>
+      <li><strong><code>usleep()</code>이나 <code>std::this_thread::sleep_for()</code>로 주기를 만든다.</strong> 모두 상대 시간입니다. C++이라면 <code>sleep_until()</code>에 <code>steady_clock</code>을 쓰세요. 구현에 따라 기준 시계가 다를 수 있으니 중요한 루프에서는 <code>clock_nanosleep</code>을 직접 부르는 편이 확실합니다.</li>
+      <li><strong><code>next = now + period</code>로 다음 시각을 정한다.</strong> 절대 시각 API를 써도 현재 시각을 기준으로 삼으면 다시 드리프트가 생깁니다. 반드시 <code>next += period</code>입니다.</li>
+      <li><strong>EINTR을 무시한다.</strong> 신호가 오면 일찍 깹니다. 절대 시각이라면 같은 값으로 다시 부르기만 하면 됩니다.</li>
+      <li><strong>여러 보드의 <code>CLOCK_MONOTONIC</code>을 비교한다.</strong> 기준점이 각자의 부팅 시각이라 의미가 없습니다.</li>
+    </ul>
+  </div>
+
+  <h3>연습 문제</h3>
+  <div class="exs">
+    <details class="ex"><summary><b>연습 2-1</b><span>HZ=250인 커널에서 hrtimer 없이 1ms를 자면, 요청부터 깨어날 때까지 최악으로 얼마가 걸리나요? (옛 커널은 요청한 시간을 tick 수로 올림하고 현재 진행 중인 tick 하나를 더했습니다.)</span></summary>
+      <div class="sol"><p>1ms는 올림해서 1 tick(4ms), 진행 중인 tick을 위해 1을 더해 2 tick. 요청이 tick 직후였다면 <span class="ans">거의 8ms</span>입니다. hrtimer가 왜 필요했는지 보여 주는 숫자입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 2-2</b><span>주기 2ms, 일하는 시간 300µs, 평균 깨어남 지연 25µs인 루프가 상대 수면을 씁니다. 1분 뒤(3만 주기를 돌릴 계획) 얼마나 밀리나요? 실제 주파수는 몇 Hz인가요?</span></summary>
+      <div class="sol"><p>밀림 = 30000 × (300 + 25)µs = <span class="ans">9.75초</span>. 실제 주기는 2 + 0.325 = 2.325ms이므로 <span class="ans">약 430Hz</span>. 500Hz로 설계한 제어기가 430Hz로 돌면 적분과 미분 게인이 모두 틀립니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 2-3</b><span>Orin에서 카운터를 두 번 읽어 차이가 3눈금 나왔습니다. 실제 걸린 시간의 범위는?</span></summary>
+      <div class="sol"><p>한 눈금 32ns. 눈금 사이 어디서 읽었는지 모르므로 실제 시간은 2눈금보다 크고 4눈금보다 작습니다: <span class="ans">64~128ns</span>. 짧은 구간은 여러 번 반복해 나눠야 합니다. <code>clocks.c</code>가 20만 번 반복한 이유입니다.</p></div>
+    </details>
+    <details class="ex"><summary><b>연습 2-4</b><span>다음 코드의 문제를 찾으세요. <code>clock_gettime(CLOCK_MONOTONIC,&amp;t); add(&amp;t, 1ms); clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &amp;t, NULL); work();</code>를 반복합니다.</span></summary>
+      <div class="sol"><p>매 주기 현재 시각을 다시 읽어 1ms를 더하므로 <code>work()</code> 시간과 지연이 쌓입니다. <span class="ans">절대 시각 API를 쓴 상대 수면</span>입니다. <code>clock_gettime</code>을 루프 밖으로 빼고 <code>t</code>에 계속 더해야 합니다.</p></div>
+    </details>
+  </div>
+
+  <div class="call key"><span class="lab">핵심 정리</span>
+    <ul>
+      <li>시계(clocksource)는 읽는 카운터, 알람(clockevent)은 코어마다 하나인 비교기.</li>
+      <li>arm64: <code>CNTVCT_EL0</code> ≥ <code>CNTV_CVAL_EL0</code>이면 PPI 인터럽트. Pi 5 54MHz, Orin 31.25MHz.</li>
+      <li>tick(HZ)은 스케줄러의 정기 점검일 뿐, hrtimer의 분해능과 무관하다.</li>
+      <li><code>next += period</code> + <code>TIMER_ABSTIME</code> + <code>CLOCK_MONOTONIC</code>. 이 셋이 드리프트를 없앤다.</li>
+    </ul>
+  </div>
+  <div class="call recall"><span class="lab">책을 덮고 설명해 보기</span>
+    <ul>
+      <li>HZ=250인 커널에서 어떻게 250µs 주기 루프가 가능한가?</li>
+      <li>절대 시각 수면에서도 지연은 매번 생기는데, 왜 드리프트는 생기지 않는가?</li>
+      <li>각자 정확히 1kHz로 도는 두 보드가 왜 몇십 초 만에 위상이 어긋나는가?</li>
+    </ul>
+  </div>
+  <p>알람은 울렸습니다. 그 순간 CPU는 다른 명령어 수십 개를 한꺼번에 실행하던 중입니다. 다음 장에서는 그 안으로 들어가, "명령어 하나의 시간"이라는 말이 왜 성립하지 않는지 봅니다.</p>
+
+  <div class="quiz" data-quiz="ch2"><h4>확인 문제</h4></div>
+  <div class="done-row"><button class="btn done-btn" data-done="ch2" aria-pressed="false" type="button">이 장을 마쳤어요</button></div>
+</section>
